@@ -20,6 +20,9 @@ pub struct Settings {
     pub keys: Bindings,
     /// folder with the user's own game files (LEVELS.DAT, PRINCE.EXE, ...); tried after POP_DATA, exe dir and cwd
     pub data_path: Option<String>,
+    /// "pc" or "mac": which original data to use when both the DOS files and a Mac disk image are found (asked at the first
+    /// start that finds both; Settings > Graphics > Original data; env POP_DATA_SOURCE); None = not chosen yet
+    pub data_source: Option<String>,
     /// ask GitHub for a newer release at every start (released exe only; POP_SKIP_UPDATE skips it)
     pub update_check: bool,
     /// a console window for the log (Windows; off by default, Settings > Video > External Terminal)
@@ -188,7 +191,7 @@ impl Default for Bindings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { window: "windowed".into(), width: 1280, height: 720, volume: 0.5, muted: false, sound: "adlib".into(), soundfont: "musescore".into(), keys: Bindings::default(), data_path: None, update_check: true, external_terminal: false, render_mode: "enhanced".into(), character_style: "voxel".into(), shadow_quality: "high".into(), ssao: true, atmosphere: true, sun_brightness: "low".into(), tile_textures: "original".into(), column_style: "voxel".into(), object_style: "voxel".into(), voxel_normals: "smooth".into(), voxel_shading: "lit".into(), camera_scroll: "smooth".into(), motion_smoothing: "position".into(), pad_layout: "modern".into(), tile_relief: true, quick_input: true, low_latency_present: false, cinematic_fights: true, minimap: false, minimap_view: MINIMAP_VIEW }
+        Settings { window: "windowed".into(), width: 1280, height: 720, volume: 0.5, muted: false, sound: "adlib".into(), soundfont: "musescore".into(), keys: Bindings::default(), data_path: None, data_source: None, update_check: true, external_terminal: false, render_mode: "enhanced".into(), character_style: "voxel".into(), shadow_quality: "high".into(), ssao: true, atmosphere: true, sun_brightness: "low".into(), tile_textures: "original".into(), column_style: "voxel".into(), object_style: "voxel".into(), voxel_normals: "smooth".into(), voxel_shading: "lit".into(), camera_scroll: "smooth".into(), motion_smoothing: "position".into(), pad_layout: "modern".into(), tile_relief: true, quick_input: true, low_latency_present: false, cinematic_fights: true, minimap: false, minimap_view: MINIMAP_VIEW }
     }
 }
 
@@ -224,6 +227,7 @@ impl Settings {
             soundfont: field(&o, "soundfont", d.soundfont, |s| crate::soundfont::index_of(s).is_some()),
             keys,
             data_path: field(&o, "data_path", d.data_path, |_| true),
+            data_source: field(&o, "data_source", d.data_source, |s| s.as_deref().is_none_or(|s| s == "pc" || s == "mac")),
             update_check: field(&o, "update_check", d.update_check, |_| true),
             external_terminal: field(&o, "external_terminal", d.external_terminal, |_| true),
             render_mode: field(&o, "render_mode", d.render_mode, |m| RENDER_MODES.contains(&m.as_str())),

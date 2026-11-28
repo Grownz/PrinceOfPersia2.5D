@@ -81,7 +81,7 @@ impl Art {
         let dat = Dat::open(format!("{dir}/{}", if palace { "VPALACE.DAT" } else { "VDUNGEON.DAT" })).ok()?;
         let mut all: HashMap<u16, image::Image> = dat.ids().filter_map(|id| Some((id, image::decode(dat.get(id)?)?))).collect();
         let strips = if palace { (363..=377).filter_map(|id| Some((id, all.remove(&id)?))).collect() } else { HashMap::new() };
-        all.retain(|id, im| im.bpp == 4 && *id != 200 && *id != 360);
+        all.retain(|id, im| im.bpp >= 4 && *id != 200 && *id != 360);
         let pal = |id: u16| dat.get(id).and_then(image::palette).unwrap_or_default();
         Some(Art { imgs: all, strips, p200: pal(200), p360: pal(360) })
     }

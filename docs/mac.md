@@ -1,0 +1,95 @@
+# The Macintosh version as a data source (prototype)
+
+The remake can run on the data of the Macintosh version (Brøderbund 1992, colour release) instead of the DOS files: levels,
+sounds, music, the animation tables and the colour graphics all come from the user's own Mac disk image. Code:
+`crates/pop-core/src/mac/` (reader and converter), `crates/pop-core/src/vfs.rs` (in-memory files), the startup choice in
+`crates/pop-app/src/main.rs`.
+
+## Where the Mac data is found
+
+1. `POP_MAC_IMG`: the disk image file, or a folder holding it.
+2. A folder `Original_data_mac` next to the exe.
+3. A folder `Original_data_mac` in the current folder.
+
+In a folder every file of 0.4 to 200 MB is checked by content, not by name (`.img`, `.dsk`, `.hfs`, anything): it must be a
+classic HFS volume (MDB signature `BD` at byte 1024, raw or behind an 84-byte DiskCopy 4.2 header) with a file
+`Prince of Persia` whose resource fork has `LEVL` resources. The graphics come from the file `Persia(COLOR)` on the same
+volume (without it the volume still gives levels, sounds and tables, but the app needs the graphics DATs, see Limits).
+
+## Which source is used
+
+- Only the DOS files found: DOS, as before. Only a Mac image found: Mac, silently.
+- Both found: `POP_DATA_SOURCE=pc|mac`, else `"data_source"` in settings.json, else a small window asks once (1 = PC,
+  2 = Mac), saves the answer and restarts. Settings > Graphics > Original data switches later (applies at the next start:
+  levels, sprites and tables are loaded once at start-up). The value of a source that was not found cannot be picked.
+- Neither: the missing-data window with the Internet Archive download (DOS only) as before.
+
+## How it works
+
+Nothing is written to disk. `Mac::files` converts the image into the DOS file names and formats in memory and
+`vfs::mount(<image path>, files)` serves them: the data folder of the app (`data_dir()`) is the image path, and every
+`Dat::open("<dir>/KID.DAT")` / `Exe::open("<dir>/PRINCE.EXE")` reads the converted bytes. All loaders stay unchanged.
+
+| DOS file | made from | how |
+|---|---|---|
+| LEVELS.DAT 2000..2015 | `LEVL` 0..15 (2304 B) | bytes 0..2119 + 2136..2304 + 18 zero bytes; equal to DOS in every byte that is read (the golden hashes match: `level_golden_mac`) |
+| DIGISND1.DAT 10000+n | `snd ` 5000+n, `csnd` 5000+n | `snd `: the sampled header's 8-bit samples as stored; `csnd`: u32 length + LZSS (flag 1 = literal, match `len = (b1>>4)+3`, `dist = 4096-((b1&15)<<8|b2)`), 36-byte header, signed deltas from 60. Rate 11127 Hz. Sound 15 loops (type 0x81). Effects 0..23, 38, 44..49, 51 |
+| MIDISND1.DAT 10000+n | `MIDI` 4000+n | SMF as stored; 4057 = cue 56 (4056 and 4060 have no DOS cue). `Smf::remap_mac` maps the 28 Mac instruments to AdLib patches / General MIDI programs (table approved by ear) |
+| PRINCE.EXE (tables only) | `DATA` 0 + `ZERO` 0 | see "Tables" |
+| KID, GUARD, FAT, SKEL, SHADOW, VIZIER, PRINCE, TITLE, PV, VDUNGEON, VPALACE .DAT; GUARD1/2.DAT | `SHPD`/`SHPT` of Persia(COLOR) | see "Graphics" |
+
+### Tables (PRINCE.EXE)
+
+CODE 1 copies `DATA` 0 word by word below A5; after each zero word `ZERO` 0 gives the number of further zero bytes. The result
+(27112 bytes, A5 = its end) holds every table the engine reads from PRINCE.EXE (`exe.rs`), at these offsets of the 1992
+release:
+
+| table | Mac globals offset | layout | against DOS |
+|---|---|---|---|
+| kid frames (241) | 5243 | 6-byte records, byte 0 unused, then image, sword, dx, dy, flags | identical |
+| guard frames (41) | 6695 | same | identical (frame 40 overlaps the cutscene table, as in DOS) |
+| cutscene frames (86) | 6935 | same | identical |
+| sword positions (51) | 7452 | 4 bytes: image, dx, dy, unused | Mac values (the Mac swords are drawn differently) |
+| sound priorities (57) | 8922 | 1 byte per sound | one difference: sound 24 |
+| sequence code | 23914..26316 | DOS opcodes; jump = `FF label` / `F7 label`, padded to an even address | 110 of 114 sequences do the same as DOS; 27, 70, 100, 111 differ (Mac changes, e.g. a step of 13 instead of 12 in 111) |
+| label table | 26316 | u32 A5-relative pointer per label (169), entry 0 unused | - |
+| sequence starts | after the labels | 1 byte per sequence: its label | - |
+
+A label's own spot carries a jump to the next instruction (dropped in the conversion); the other jumps are relocated to DOS
+offsets. `exe::synthesize` writes all tables into a PRINCE.EXE-shaped buffer at their v1.1 places. Another Mac build (A5 world
+of a different size) is refused (`Mac::exe` returns None).
+
+### Graphics
+
+`SHPD` (u32 data-fork offset, packed size, unpacked size) and `SHPT` (u32 offset per slot, `FFFFFFFF` empty) describe 19
+blocks. A block is LZSS-packed (flag 1 = match: big-endian word, `len = (w>>12)+3`, `dist = (w&0xFFF)+1`). A shape is an
+8-byte header (width, height, dx, dy) and a token stream (`shapes.rs`: runs, literals, skips, nested loops, bit 7 = next
+row). All 820 colour shapes decode. Pixels index clut 2000 (201 entries).
+
+Block -> DOS ids: 400 -> KID.DAT 400+i; 1750/2750/3750/4750/5750 -> GUARD/SKEL/FAT/SHADOW/VIZIER 750+i; 150 -> PRINCE.DAT
+150+i (torch flames, sword gleam, potions, sparkles); 700 -> PRINCE.DAT 700+i (swords, index-aligned, unverified); 40/50 ->
+TITLE.DAT; 800/850/900/950/960 -> PV.DAT; 1200 / 2200 (dungeon / palace tiles) -> 200+i and 1200+i (measured: the slots
+match the DOS images at both bases by size ratio 2.0); 1360 / 2360 -> 360+i.
+
+The colour art is drawn at twice the DOS size. The prototype halves every shape (2x2 cell -> the most common opaque index
+when at least two are opaque) and stores it as an 8-bit image (flags `0x7000`, `image::decode` bpp 8) with a 256-entry 8-bit
+palette resource (byte 2 = `0x88`, `image::palette`): the clut, and index 255 = clut colour 0 (white), because 0 means
+transparent. So every place that turns image pixels into world units, voxels, collision boxes or textures works unchanged,
+in classic and enhanced mode, sprites and voxels. Guard colours: PRINCE.DAT resource 10 holds 8 whole palettes, each clut
+2000 with the 13 entries of clut 3000+c at index 105 (INFERRED from the skin entries 105/106, not verified).
+
+## Limits of the prototype
+
+- Graphics are shown at the DOS resolution (halved Mac art), not at the Mac's 2x. A full-resolution path needs a scale
+  factor on `image::Image` and in every place that converts image sizes to world units (86 places in 7 files of pop-app).
+- The Mac art is redrawn, not traced: offsets and sizes differ from DOS by a pixel or two; the DOS draw positions (frame
+  table, tile layout code) are used as they are, so some tiles and sprites sit slightly off.
+- Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: the
+  "adlib" and "synth" sound sets play no MIDI music, the "soundfont" set plays it), PC-speaker sounds (IBM_SND1/2), the DOS
+  tile images without a Mac slot (21 per environment: 232, 234, 350, 351, 361..377 of the second palette), PV.DAT 980/981,
+  PRINCE.DAT 2, the cutscene palettes as separate resources (all Mac art uses clut 2000), the BW and LC packs (only COLOR
+  is converted).
+- The palace wall speckle colour (tiles.rs, index 16 after a 16-entry palette) and other code that assumes 16-colour
+  palettes show other colours with the 256-entry Mac palette.
+- Fork reading follows the three extents of the catalog record only (the extents overflow file is not read); enough for the
+  known image.

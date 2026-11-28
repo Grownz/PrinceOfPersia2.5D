@@ -210,7 +210,7 @@ pub fn debris_sprite(deb: [&image::Image; 3], floor: [&image::Image; 3]) -> (usi
 /// Build the voxel objects of one set from its DAT (`pal` = palette 200 colours). Returns them and the face count.
 fn load_objects(dat: &Dat, pal: &[[u8; 3]], meshes: &mut Assets<Mesh>) -> (Objects, usize) {
     use crate::tiles::{floor_rows, Role, EXIT_FRAME_H};
-    let img = |id: u16| dat.get(id).and_then(image::decode).filter(|i| i.bpp == 4);
+    let img = |id: u16| dat.get(id).and_then(image::decode).filter(|i| i.bpp >= 4);
     let rgb = |p: u8| pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
     let mut faces = 0;
     let mut add = |v: VoxelModel| {
@@ -435,7 +435,7 @@ impl Items {
     pub fn load(dir: &str, columns: bool, objects: bool, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>) -> Items {
         let skeleton = ["VDUNGEON.DAT", "VPALACE.DAT"].map(|f| {
             let dat = Dat::open(format!("{dir}/{f}")).ok()?;
-            let img = |id| dat.get(id).and_then(image::decode).filter(|i| i.bpp == 4);
+            let img = |id| dat.get(id).and_then(image::decode).filter(|i| i.bpp >= 4);
             let pal = image::palette(dat.get(200)?)?;
             let (s0, s1, f0, f1) = (img(1230)?, img(1231)?, img(241)?, img(242)?);
             let (w, h, px) = bone_sprite([&s0, &s1], [&f0, &f1]);
@@ -452,7 +452,7 @@ impl Items {
         let bubble_at: Vec<[f32; 2]> = bubble_imgs.iter().map(|i| centroid(i.width, i.height, &i.pixels)).collect();
         let bubbles: Vec<Model> = bubble_imgs.iter().map(|i| model(meshes, i.width, i.height, &i.pixels, &[[0; 3], [255; 3]])).collect();
         // A910: chtab 1 image 10 + glint, 32 px wide, bottom 3 px above the tile's floor line, at the tile's left edge
-        let sword: Vec<Model> = [160, 161].into_iter().filter_map(pimg).filter(|i| !pal.is_empty() && i.bpp == 4).map(|i| model(meshes, i.width, i.height, &i.pixels, &pal)).collect();
+        let sword: Vec<Model> = [160, 161].into_iter().filter_map(pimg).filter(|i| !pal.is_empty() && i.bpp >= 4).map(|i| model(meshes, i.width, i.height, &i.pixels, &pal)).collect();
         for (what, ok) in [("floor sword (PRINCE.DAT 160/161)", sword.len() == 2), ("dungeon skeleton (VDUNGEON 1230/1231)", skeleton[0].is_some()), ("potion bottles (PRINCE.DAT 162..165)", bottles.is_some()), ("potion bubbles (PRINCE.DAT 166..172)", bubbles.len() == 7)] {
             if !ok {
                 info!("items: {what} not found, procedural look used");
@@ -465,7 +465,7 @@ impl Items {
             let Some(dat) = Dat::open(format!("{dir}/{f}")).ok().filter(|_| columns) else { return m };
             let pal = dat.get(200).and_then(image::palette).unwrap_or_default();
             for id in COLUMN_IDS {
-                let Some(im) = dat.get(id).and_then(image::decode).filter(|i| i.bpp == 4) else { continue };
+                let Some(im) = dat.get(id).and_then(image::decode).filter(|i| i.bpp >= 4) else { continue };
                 let v = column_model(&im);
                 let mesh = v.mesh(|p| {
                     let [r, g, b] = pal.get(p as usize).copied().unwrap_or([255, 0, 255]);

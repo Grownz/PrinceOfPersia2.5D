@@ -154,7 +154,7 @@ pub struct Opt {
 const ON_OFF: &[&str] = &["true", "false"];
 const PERCENT: Ctl = Ctl::Slider { min: 0, max: 100, step: 5 };
 
-pub const OPTS: [Opt; 25] = [
+pub const OPTS: [Opt; 26] = [
     Opt { key: "render_mode", label: "Rendering", values: &["classic", "enhanced"], live: true, tab: Tab::Video, ctl: Ctl::Dropdown },
     Opt { key: "character_style", label: "Characters", values: &settings::CHARACTER_STYLES, live: true, tab: Tab::Video, ctl: Ctl::Dropdown },
     Opt { key: "camera_scroll", label: "Room change", values: &settings::CAMERA_SCROLLS, live: true, tab: Tab::Video, ctl: Ctl::Dropdown },
@@ -180,6 +180,8 @@ pub const OPTS: [Opt; 25] = [
     Opt { key: "atmosphere", label: "Atmosphere (enhanced)", values: ON_OFF, live: true, tab: Tab::Graphics, ctl: Ctl::Checkbox },
     Opt { key: "cinematic_fights", label: "Cinematic fights (enhanced)", values: ON_OFF, live: true, tab: Tab::Graphics, ctl: Ctl::Checkbox },
     Opt { key: "minimap", label: "Minimap (F8)", values: ON_OFF, live: true, tab: Tab::Graphics, ctl: Ctl::Checkbox },
+    // which original data (DOS files or the Mac disk image) when both are there; the game data is loaded once at start
+    Opt { key: "data_source", label: "Original data", values: &["pc", "mac"], live: false, tab: Tab::Graphics, ctl: Ctl::Dropdown },
 ];
 
 /// The settings.json value of `key` as text ("classic", "true", "0.7").
@@ -252,6 +254,7 @@ pub fn cycle(s: &Settings, i: usize, dir: i32) -> Settings {
 /// Whether value `v` of option `key` can be picked: a SoundFont (and the "soundfont" sound set) only once it is downloaded.
 pub fn available(key: &str, v: &str) -> bool {
     match (key, v) {
+        ("data_source", v) => crate::source_found(v),
         ("soundfont", v) => crate::soundfont::index_of(v).is_some_and(crate::soundfont::available),
         ("sound", "soundfont") => (0..crate::soundfont::FONTS.len()).any(crate::soundfont::available),
         _ => true,
@@ -267,6 +270,9 @@ pub fn entry_label(key: &str, v: &str) -> String {
 pub fn shown(key: &str, v: &str) -> String {
     match (key, v) {
         ("volume", v) => format!("{}%", (v.parse::<f32>().unwrap_or(0.0) * 100.0).round()),
+        ("data_source", "pc") => "PC (DOS)".into(),
+        ("data_source", "mac") => "Macintosh".into(),
+        ("data_source", _) => if pop_core::vfs::mounted().is_some() { "Macintosh" } else { "PC (DOS)" }.into(), // not chosen: the one found
         ("soundfont", v) => crate::soundfont::index_of(v).map_or(v.into(), |i| crate::soundfont::FONTS[i].name.into()),
         (_, "true") => "on".into(),
         (_, "false") => "off".into(),
@@ -935,7 +941,7 @@ mod tests {
         m.nav(Nav::Right, &mut s);
         m.nav(Nav::Right, &mut s);
         assert_eq!(s.sound, "synth");
-        assert!(OPTS.iter().all(|o| o.live || o.key == "low_latency_present"), "every option applies at runtime, only the window present mode carries the restart badge");
+        assert!(OPTS.iter().all(|o| o.live || o.key == "low_latency_present" || o.key == "data_source"), "every option applies at runtime, only the window present mode and the data source carry the restart badge");
         assert_eq!(shown("sound", "adlib"), "Adlib");
     }
 

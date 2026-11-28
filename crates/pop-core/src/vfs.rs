@@ -34,3 +34,17 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     }
     std::fs::read(path)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mounted_files_shadow_only_their_folder() {
+        super::mount("vfs-test-dir", [("A.DAT".to_string(), vec![1, 2])].into());
+        if super::mounted() != Some("vfs-test-dir") {
+            return; // another test mounted first (one mount per process)
+        }
+        assert_eq!(super::read("vfs-test-dir/a.dat".as_ref()).unwrap(), [1, 2]);
+        assert!(super::read("vfs-test-dir\\B.DAT".as_ref()).is_err() && super::has("vfs-test-dir/", "a.dat"));
+        assert!(super::read(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").as_ref()).is_ok());
+    }
+}

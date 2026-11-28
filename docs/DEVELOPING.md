@@ -99,11 +99,13 @@ a connected gamepad otherwise steers the kid).
 3. `Original_data` in the current folder
 4. `"data_path"` in `settings.json`
 
+The Macintosh version's disk image is searched in `POP_MAC_IMG` (file or folder) and in a folder `Original_data_mac` next to the exe and in the current folder (found by content). With both DOS files and a Mac image, `POP_DATA_SOURCE=pc|mac`, then `"data_source"` in settings.json, else a window asks once. Details: [mac.md](mac.md).
+
 If none has the data, the window lists the folders it searched (also on stderr / in `pop.log`).
 
 ## Environment variables
 
-`POP_DATA` (data folder), `POP_LEVEL` / `POP_ROOM` (skip the title), `POP_SOUND=synth|original|adlib|soundfont` (sound set),
+`POP_DATA` (data folder), `POP_MAC_IMG` / `POP_DATA_SOURCE=pc|mac` (Mac disk image, which source; [mac.md](mac.md)), `POP_LEVEL` / `POP_ROOM` (skip the title), `POP_SOUND=synth|original|adlib|soundfont` (sound set),
 `POP_PERF=1` (log frame time and room rebuilds every 300 frames, vsync off), `POP_SHOT=file.png` (screenshot after
 `POP_SHOT_FRAME`, default 400 frames, or at logic tick `POP_SHOT_TICK`, then quit), `POP_SCRIPT` (scripted keys),
 `POP_INPUT_LOG=1` or the argument `--input-log` (one line per logic tick in pop.log while a key is down or the sword is drawn: raw keys, keys fed to the sim, kid frame/action/sword, the five edge flags; off by default),
@@ -122,7 +124,7 @@ in-game Settings menu (Esc), see [controls.md](controls.md).
 
 - `external_terminal` (`false` by default): a console window with the log (Settings > Video > External Terminal, applies at once).
 - `update_check` (`true` by default): ask GitHub for a newer release at every start (released `PrinceOfPersia.exe` only), see `update.rs`.
-- Window mode and size, `volume`, `muted`, key bindings, `data_path`.
+- Window mode and size, `volume`, `muted`, key bindings, `data_path`, `data_source` (`pc` / `mac`, when both are found; Settings > Graphics > Original data, applies at the next start).
 - `sound`: `synth` (procedural effects, the original melodies from the MIDI files through the AdLib driver), `original` (the
   game's own digitized effects and PC-speaker tunes), `adlib` (original effects and music through the AdLib driver and an OPL2
   emulation) or `soundfont` (music through a downloaded SoundFont, `soundfont` = `musescore` or `fluidr3`); env `POP_SOUND`.

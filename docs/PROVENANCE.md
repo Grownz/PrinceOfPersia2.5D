@@ -24,6 +24,10 @@ them against the user's exe when it is present.
 
 The character sprites and the title picture shown in the app are decoded at run time from the user's own data files.
 
+The same holds for the Macintosh version (docs/mac.md): the user's own disk image is read at start-up and converted in
+memory (levels, sounds, music, tables, colour graphics); nothing from it is written to disk, committed or embedded. The
+converter knows only formats and offsets (where a table sits in the Mac globals), no game content.
+
 ## Sources consulted
 
 - Disassembly of the user's own copy of `PRINCE.EXE` (behaviour, timings, tables); findings are recorded in

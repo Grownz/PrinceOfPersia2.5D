@@ -109,6 +109,34 @@ fn find_data(candidates: &[PathBuf]) -> Option<&PathBuf> {
     candidates.iter().find(|d| missing_files(d).is_empty())
 }
 
+/// Where the Mac version's disk image is searched (docs/mac.md): POP_MAC_IMG (the image or its folder), then a folder
+/// Original_data_mac next to the exe and in the current folder; the image is found by its content (an HFS volume with the
+/// "Prince of Persia" application), whatever its file name.
+fn mac_candidates() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::env::var("POP_MAC_IMG").ok().map(PathBuf::from).into_iter().collect();
+    v.push(flow::exe_dir().join("Original_data_mac"));
+    v.push("Original_data_mac".into());
+    v
+}
+
+/// Whether to use the Mac image, given which sources were found and the choice ("pc" / "mac"); None = both found and
+/// nothing chosen (ask).
+fn use_mac(pc: bool, mac: bool, pick: Option<&str>) -> Option<bool> {
+    match (pc, mac, pick) {
+        (true, true, None) => None,
+        (true, true, Some(p)) => Some(p == "mac"),
+        _ => Some(mac),
+    }
+}
+
+/// Which sources were found at startup: bit 0 = PC (DOS) files, bit 1 = Mac disk image (for the Settings row).
+static FOUND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Whether the data source "pc" / "mac" was found at startup.
+pub fn source_found(v: &str) -> bool {
+    FOUND.load(std::sync::atomic::Ordering::Relaxed) & if v == "mac" { 2 } else { 1 } != 0
+}
+
 /// stderr plus, in release builds (no console), pop.log next to the exe.
 fn report(msg: &str) {
     eprintln!("{msg}");
@@ -146,7 +174,26 @@ fn main() {
         return update::window(offer);
     }
     let candidates = data_candidates(&set);
-    let Some(dir) = find_data(&candidates) else {
+    let pc = find_data(&candidates).cloned();
+    let mac = mac_candidates().iter().find_map(|p| pop_core::mac::find_image(p));
+    FOUND.store(pc.is_some() as u8 | (mac.is_some() as u8) << 1, std::sync::atomic::Ordering::Relaxed);
+    // both found: POP_DATA_SOURCE, then the remembered choice, else ask once
+    let pick = std::env::var("POP_DATA_SOURCE").ok().filter(|v| !v.is_empty()).or(set.data_source.clone());
+    let Some(use_mac) = use_mac(pc.is_some(), mac.is_some(), pick.as_deref()) else {
+        return choose_source(set, pc.unwrap_or_default(), mac.unwrap_or_default());
+    };
+    if let (true, Some(img)) = (use_mac, &mac) {
+        match pop_core::mac::Mac::open(img) {
+            Ok(m) => {
+                let dir = img.to_string_lossy().into_owned();
+                report(&format!("original data: Mac disk image {dir}"));
+                pop_core::vfs::mount(&dir, m.files());
+                DATA.get_or_init(|| dir);
+            }
+            Err(e) => report(&format!("cannot read the Mac disk image {}: {e}", img.display())),
+        }
+    }
+    let Some(dir) = DATA.get().map(PathBuf::from).or(pc) else {
         let tried: Vec<String> = candidates
             .iter()
             .map(|p| match (p.is_dir(), missing_files(p)) {
@@ -281,6 +328,45 @@ fn missing_data(msg: String) {
 
 #[derive(Resource)]
 struct DataMsg(String);
+
+/// Both the DOS files and a Mac disk image were found and no choice is saved: a window like the missing-data one asks which
+/// to use (1 / 2), saves it in settings.json ("data_source") and starts the app again.
+fn choose_source(set: Settings, pc: PathBuf, mac: PathBuf) {
+    let msg = format!(
+        "Two copies of the original game were found:\n\n  1 = PC (DOS): {}\n  2 = Macintosh: {}\n\nPress 1 or 2 to choose. The choice is saved in settings.json; Settings > Graphics > Original data changes it later.\nEsc = quit.",
+        pc.display(),
+        mac.display()
+    );
+    App::new()
+        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Prince of Persia x64 - original data".into(), ..default() }), ..default() }).set(bevy::log::LogPlugin { custom_layer: log_file_layer, ..default() }))
+        .insert_resource(DataMsg(msg))
+        .insert_resource(set)
+        .add_systems(Startup, |mut cmds: Commands, msg: Res<DataMsg>| {
+            cmds.spawn(Camera2d);
+            cmds.spawn((Text::new(msg.0.clone()), TextFont::from_font_size(18.0), Node { margin: UiRect::all(Val::Px(24.0)), ..default() }));
+        })
+        .add_systems(Update, (choose_ui, screenshot_and_quit))
+        .run();
+}
+
+fn choose_ui(k: Res<ButtonInput<KeyCode>>, mut set: ResMut<Settings>, mut exit: MessageWriter<AppExit>) {
+    let pick = if k.any_just_pressed([KeyCode::Digit1, KeyCode::Numpad1]) {
+        "pc"
+    } else if k.any_just_pressed([KeyCode::Digit2, KeyCode::Numpad2]) {
+        "mac"
+    } else {
+        if k.just_pressed(KeyCode::Escape) {
+            exit.write(AppExit::Success);
+        }
+        return;
+    };
+    set.data_source = Some(pick.into());
+    set.save();
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).spawn();
+    }
+    exit.write(AppExit::Success);
+}
 
 /// The missing-data window: D asks, Enter confirms the licence sentence and downloads, Esc goes back / cancels / quits.
 /// When the files are in place the app starts itself again.
@@ -598,6 +684,13 @@ fn screenshot_and_quit(mut cmds: Commands, mut st: Local<(u32, Option<u32>)>, mu
 #[cfg(test)]
 mod tests {
     /// The first candidate holding the required files wins; incomplete folders are skipped.
+    #[test]
+    fn data_source_choice() {
+        use super::use_mac;
+        assert_eq!((use_mac(true, false, Some("mac")), use_mac(false, true, Some("pc")), use_mac(false, false, None)), (Some(false), Some(true), Some(false)));
+        assert_eq!((use_mac(true, true, None), use_mac(true, true, Some("mac")), use_mac(true, true, Some("pc"))), (None, Some(true), Some(false)));
+    }
+
     #[test]
     fn find_data_picks_first_complete_folder() {
         let base = std::env::temp_dir().join(format!("pop_find_data_{}", std::process::id()));

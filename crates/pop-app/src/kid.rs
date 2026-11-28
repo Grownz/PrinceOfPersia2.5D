@@ -290,8 +290,10 @@ fn decoded(a: &KidAssets, kind: u8, n: u8, pal_palace: bool, colour: u8) -> Opti
         let pi = match kind { 0 => pal_palace as usize, t => t as usize + 1 };
         if kind == 0 && colour != 0 {
             // guard colour c: 16 entries from the slice 48 * (c - 1) of PRINCE.DAT resource 10
-            let o = 48 * (colour as usize - 1);
-            coloured = a.colours.get(o..o + 48).map_or_else(Vec::new, |v| v.chunks(3).map(|t| [0, 1, 2].map(|i| (t[i] as u32 * 255 / 63) as u8)).collect());
+            // (Mac data: 8 slices of a whole 8-bit palette, `pop_core::mac::Mac::guard_colours`)
+            let (n, scale) = if a.colours.len() == 8 * 3 * 256 { (256, 255) } else { (16, 63) };
+            let o = 3 * n * (colour as usize - 1);
+            coloured = a.colours.get(o..o + 3 * n).map_or_else(Vec::new, |v| v.chunks(3).map(|t| [0, 1, 2].map(|i| (t[i] as u32 * 255 / scale) as u8)).collect());
             (a.gdats.get(0)?, &coloured)
         } else {
             (a.gdats.get(kind as usize)?, a.gpals.get(pi)?)

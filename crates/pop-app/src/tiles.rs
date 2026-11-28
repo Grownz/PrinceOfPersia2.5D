@@ -444,7 +444,7 @@ impl TileSet {
         let mut all: HashMap<u16, image::Image> = dat.ids().filter_map(|id| Some((id, image::decode(dat.get(id)?)?))).collect();
         // palace: the speckle strips 363..377 drawn over the brick rectangles of the walls
         let strips: HashMap<u16, image::Image> = if palace { (363..=377).filter_map(|id| Some((id, all.remove(&id)?))).collect() } else { HashMap::new() };
-        let decoded: HashMap<u16, image::Image> = all.into_iter().filter(|(_, im)| im.bpp == 4).collect();
+        let decoded: HashMap<u16, image::Image> = all.into_iter().filter(|(_, im)| im.bpp >= 4).collect();
         let pal = |id: u16| dat.get(id).and_then(image::palette).unwrap_or_default();
         // chtab 6 uses palette 200, chtab 7 (resources 361..377) palette 360 (docs 4)
         let (p200, p360) = (pal(200), pal(360));

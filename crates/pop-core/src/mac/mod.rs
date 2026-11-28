@@ -209,8 +209,14 @@ impl Mac {
             }
             for (i, s) in blocks.get(&block).into_iter().flatten().enumerate() {
                 let Some(s) = s else { continue };
+                let mut h = halve(s);
+                if block == 150 {
+                    // flames, gleam, potions and sparkles stand on black, which the Mac blits as see-through (OR mode, INFERRED)
+                    h.px.iter_mut().filter(|p| p.is_some_and(|v| clut.get(v as usize) == Some(&[0, 0, 0]))).for_each(|p| *p = None);
+                }
+                let img = image8(&h);
                 for &b in bases {
-                    f.entry(b + i as u16).or_insert_with(|| image8(&halve(s)));
+                    f.entry(b + i as u16).or_insert_with(|| img.clone());
                 }
             }
         }
@@ -226,12 +232,12 @@ impl Mac {
         Some(files.into_iter().collect())
     }
 
-    /// PRINCE.DAT resource 10 for the Mac: 8 guard colours, each a whole clut 2000 (8-bit RGB) with the 13 entries from
+    /// PRINCE.DAT resource 10 for the Mac: 8 guard colours, each a 256-entry palette like `palette8` (8-bit RGB) with the 13 entries from
     /// clut 3000 + c put at index 105 (INFERRED: the skin entries 105 / 106 start the range; not checked against the game).
     fn guard_colours(&self, base: &[[u8; 3]]) -> Vec<u8> {
         let mut out = Vec::new();
         for c in 0..8 {
-            let mut p = base.to_vec();
+            let mut p = pal256(base);
             for (k, e) in self.clut(3000 + c).unwrap_or_default().into_iter().enumerate() {
                 if let Some(slot) = p.get_mut(GUARD_COLOUR_AT + k) {
                     *slot = e;
@@ -363,14 +369,19 @@ pub fn image8(s: &shapes::Shape) -> Vec<u8> {
 pub const WHITE: u8 = 255;
 
 /// 8-bit palette resource: u16 id (unused), 0x88 (marks 8-bit entries, `image::palette`), count, entries; 256 entries, the
-/// clut first, `WHITE` = clut entry 0.
+/// clut first, `WHITE` = clut entry 0, entry 0 black.
 pub fn palette8(clut: &[[u8; 3]]) -> Vec<u8> {
+    let mut r = vec![0, 0, 0x88, 0];
+    r.extend(pal256(clut).iter().flatten());
+    r
+}
+
+fn pal256(clut: &[[u8; 3]]) -> Vec<[u8; 3]> {
     let mut p: Vec<[u8; 3]> = clut.iter().copied().take(255).collect();
     p.resize(255, [0; 3]);
+    p[0] = [0; 3]; // index 0 is transparent in the images; the DOS code reads it as the backdrop colour (black)
     p.push(clut.first().copied().unwrap_or([255; 3]));
-    let mut r = vec![0, 0, 0x88, 0];
-    r.extend(p.iter().flatten());
-    r
+    p
 }
 
 /// DOS .DAT container: u32 index offset, u16 index size, payloads each behind a checksum byte, index at the end.
