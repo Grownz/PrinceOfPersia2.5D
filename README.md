@@ -23,19 +23,19 @@ https://github.com/user-attachments/assets/6804b91f-369a-495d-932b-7e2f2b945537
 - **Made for today.** Windows 10/11, windowed or fullscreen, keyboard, mouse-driven menus and controller support, saving,
   loading and the hall of fame as in the original.
 
-## Get started in two steps
+## Get started in three steps
 
 1. **Download** the latest `PrinceOfPersia-x64.zip` from the [Releases page](../../releases/latest) and unzip it anywhere.
-2. **Start `PrinceOfPersia.exe`** and press Enter, Space or Esc (or B or Start on a controller). This is a remake of the engine, not a copy of the game: the original
-   graphics, sounds and levels are copyrighted and are not included, so on the first start the window tells you the game files
-   are missing and offers to download them from the Internet Archive ([PERSIA_VGA](https://archive.org/details/PERSIA_VGA)).
-   Press D, confirm the licence sentence with Enter, and the game unpacks the files into `Original_data` next to the exe and
-   starts by itself. Please check the rights situation for your country first.
+2. **Add your own copy of the game.** This is a remake of the engine, not a copy of the game: the original graphics, sounds and
+   levels are copyrighted and are not included. Copy the files of your own DOS copy of *Prince of Persia* (`LEVELS.DAT`,
+   `PRINCE.EXE`, `KID.DAT`, `GUARD*.DAT`, `PRINCE.DAT`, `TITLE.DAT`, the sound `.DAT` files and the rest) into a folder named
+   `Original_data` next to `PrinceOfPersia.exe`.
+3. **Start `PrinceOfPersia.exe`** and press Enter, Space or Esc (or B or Start on a controller).
 
-Prefer to do it by hand? Copy the files of your own DOS copy of *Prince of Persia* (`LEVELS.DAT`, `PRINCE.EXE`, `KID.DAT`,
-`GUARD*.DAT`, `PRINCE.DAT`, `TITLE.DAT`, the sound `.DAT` files and the rest) into a folder named `Original_data` next to
-`PrinceOfPersia.exe`. The download and the updates use Windows' built-in `curl` and `tar`, so they need Windows 10 or 11 and an
-internet connection.
+**No copy at hand?** If the game files are missing, the window on the first start offers to download them from the Internet
+Archive ([PERSIA_VGA](https://archive.org/details/PERSIA_VGA)) instead. Press D, confirm the licence sentence with Enter, and the
+game unpacks the files into `Original_data` and starts by itself. Please check the rights situation for your country first. The
+download and the updates use Windows' built-in `curl` and `tar`, so they need Windows 10 or 11 and an internet connection.
 
 ## Controls
 
