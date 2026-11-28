@@ -86,7 +86,7 @@ when at least two are opaque) and stores it as an 8-bit image (flags `0x7000`, `
 palette resource (byte 2 = `0x88`, `image::palette`): the clut, and index 255 = clut colour 0 (white), because 0 means
 transparent. So every place that turns image pixels into world units, voxels, collision boxes or textures works unchanged,
 in classic and enhanced mode, sprites and voxels. Guard colours: PRINCE.DAT resource 10 holds 8 whole palettes, each clut
-2000 with the 13 entries of clut 3000+c at index 105 (INFERRED from the skin entries 105/106, not verified).
+2000 with the 13 entries of clut 3000+c at index 105 (the guard shapes use exactly the indices 103..117, almost all 105..117, and clut 3000+c entries 0/1 are the skin tones of 105/106: the range fits; which c matches which DOS colour is not verified).
 
 ## Limits of the prototype
 
@@ -99,7 +99,16 @@ in classic and enhanced mode, sprites and voxels. Guard colours: PRINCE.DAT reso
   tile images without a Mac slot (21 per environment: 232, 234, 350, 351, 361..377 of the second palette), PV.DAT 980/981,
   PRINCE.DAT 2, the cutscene palettes as separate resources (all Mac art uses clut 2000), the BW and LC packs (only COLOR
   is converted).
-- The palace wall speckle colour (tiles.rs, index 16 after a 16-entry palette) and other code that assumes 16-colour
-  palettes show other colours with the 256-entry Mac palette.
+- Palace walls: the DOS wall pattern (brick rectangles from palette 360 indices 1..4 / 6..9 plus the speckle strips) is kept,
+  but with the Mac data its colours come from the Mac's own palace wall block (VPALACE 361 = PalaceBlocks slot 1, the
+  sandstone tones of at least 5 %) and strips (`tiles::mac_wall_palette`, also the minimap). The brick layout is the DOS
+  one, not the Mac block's drawing.
+- Title: the Mac's picture (TITLE 51, 574 x 352) is only the picture; it is drawn centred at the top of frame 41, as the
+  Mac shows it. The overlays (52..55) and story pages keep the DOS positions.
+- Princess chamber (cutscenes): the background (PV 951 from Chamber1) is the Mac picture, but the remake's 3D chamber cuts
+  its columns out of PV 951 at DOS pixel coordinates and draws the bed from PV 981, which the Mac does not have; with Mac
+  data the front columns, the bed and the carpet are missing and the torches are the palace wall torches.
+- Sword blood uses palette entries 253 / 254 of the Mac palette (unused); potion bubbles take the shape of the Mac
+  sparkles (any opaque pixel).
 - Fork reading follows the three extents of the catalog record only (the extents overflow file is not read); enough for the
   known image.

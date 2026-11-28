@@ -244,10 +244,14 @@ fn title_pics(dir: &str) -> Option<HashMap<Pic, Vec<u8>>> {
         Some(px.concat())
     };
     let mut m = HashMap::new();
-    m.insert(Pic::Title(0), compose(&[(50, 51, 0, 0)], true)?);
-    m.insert(Pic::Title(1), compose(&[(50, 51, 0, 0), (50, 52, 96, 106)], true)?);
-    m.insert(Pic::Title(2), compose(&[(50, 51, 0, 0), (50, 53, 96, 122)], true)?);
-    m.insert(Pic::Title(3), compose(&[(50, 51, 0, 0), (50, 54, 24, 107), (50, 55, 48, 184)], true)?);
+    // DOS 51 is the whole screen with its frame; the Mac's (docs/mac.md) is only the picture, centred at the top of frame 41
+    let w51 = image::image_sizes(&dat, 51, 1)[0].1 as usize;
+    let bg: Vec<(u16, u16, usize, usize)> = if w51 < 320 { vec![(40, 41, 0, 0), (50, 51, (320 - w51) / 2, 0)] } else { vec![(50, 51, 0, 0)] };
+    let title = |extra: &[(u16, u16, usize, usize)]| compose(&[&bg[..], extra].concat(), true);
+    m.insert(Pic::Title(0), title(&[])?);
+    m.insert(Pic::Title(1), title(&[(50, 52, 96, 106)])?);
+    m.insert(Pic::Title(2), title(&[(50, 53, 96, 122)])?);
+    m.insert(Pic::Title(3), title(&[(50, 54, 24, 107), (50, 55, 48, 184)])?);
     for (page, y) in [(42, 25), (43, 25), (44, 25), (45, 26)] {
         m.insert(Pic::Page(page), compose(&[(40, 41, 0, 0), (40, page, 24, y)], false)?);
     }

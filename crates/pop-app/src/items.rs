@@ -450,7 +450,8 @@ impl Items {
         // 1-bit frames: every set pixel is index 1, coloured by the material
         let bubble_imgs: Vec<_> = (166..=172).filter_map(pimg).collect();
         let bubble_at: Vec<[f32; 2]> = bubble_imgs.iter().map(|i| centroid(i.width, i.height, &i.pixels)).collect();
-        let bubbles: Vec<Model> = bubble_imgs.iter().map(|i| model(meshes, i.width, i.height, &i.pixels, &[[0; 3], [255; 3]])).collect();
+        // (the Mac's sparkles are 8-bit colour images: their shape counts, as with the DOS bits)
+        let bubbles: Vec<Model> = bubble_imgs.iter().map(|i| model(meshes, i.width, i.height, &i.pixels.iter().map(|&p| (p != 0) as u8).collect::<Vec<_>>(), &[[0; 3], [255; 3]])).collect();
         // A910: chtab 1 image 10 + glint, 32 px wide, bottom 3 px above the tile's floor line, at the tile's left edge
         let sword: Vec<Model> = [160, 161].into_iter().filter_map(pimg).filter(|i| !pal.is_empty() && i.bpp >= 4).map(|i| model(meshes, i.width, i.height, &i.pixels, &pal)).collect();
         for (what, ok) in [("floor sword (PRINCE.DAT 160/161)", sword.len() == 2), ("dungeon skeleton (VDUNGEON 1230/1231)", skeleton[0].is_some()), ("potion bottles (PRINCE.DAT 162..165)", bottles.is_some()), ("potion bubbles (PRINCE.DAT 166..172)", bubbles.len() == 7)] {
