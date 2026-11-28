@@ -45,7 +45,9 @@ pub const SF_RATE: u32 = 32000;
 /// pressure and pitch bend are ignored; the file's transpose sysex is applied relative to General MIDI numbering (+12 in the
 /// original driver equals GM pitch, so a +24 file sounds one octave up). Channel 10 (percussion in GM) is moved to a spare
 /// channel because the driver has no drum channel.
-pub fn render_sf(smf: &Smf, sf: &std::sync::Arc<rustysynth::SoundFont>, rate: u32) -> Vec<f32> {
+pub fn render_sf(smf: &Smf, sf: &std::sync::Arc<rustysynth::SoundFont>, rate: u32, direct: bool) -> Vec<f32> {
+    // direct: the program numbers are already General MIDI (a Mac cue through `Smf::remap_mac(true)`), not DOS patch indices
+    let gm = |p: u8| if direct { Some(p) } else { GM_MAP.get(p as usize).copied() };
     use pop_core::midi::Msg;
     let mut st = rustysynth::SynthesizerSettings::new(rate as i32);
     st.enable_reverb_and_chorus = false;
@@ -53,7 +55,7 @@ pub fn render_sf(smf: &Smf, sf: &std::sync::Arc<rustysynth::SoundFont>, rate: u3
     let used = smf.events.iter().filter_map(|e| match e.msg { Msg::NoteOn { ch, .. } | Msg::NoteOff { ch, .. } | Msg::Program { ch, .. } => Some(ch), _ => None }).fold(0u16, |m, c| m | 1 << c);
     let ch = |c: u8| if c == 9 { (0..16).find(|&x| used >> x & 1 == 0).unwrap_or(9) } else { c as i32 };
     for c in 0..16u8 {
-        syn.process_midi_message(ch(c), 0xC0, GM_MAP.get(c as usize).copied().unwrap_or(0) as i32, 0);
+        syn.process_midi_message(ch(c), 0xC0, gm(c).unwrap_or(0) as i32, 0);
     }
     let total = (smf.length_micros * rate as u64 / 1_000_000) as usize;
     let (mut out, mut transpose) = (Vec::with_capacity(total), 0i32);
@@ -71,7 +73,7 @@ pub fn render_sf(smf: &Smf, sf: &std::sync::Arc<rustysynth::SoundFont>, rate: u3
         match e.msg {
             Msg::NoteOn { ch: c, key: k, vel } => syn.note_on(ch(c), key(k), vel as i32),
             Msg::NoteOff { ch: c, key: k } => syn.note_off(ch(c), key(k)),
-            Msg::Program { ch: c, prog } if (prog as usize) < GM_MAP.len() => syn.process_midi_message(ch(c), 0xC0, GM_MAP[prog as usize] as i32, 0),
+            Msg::Program { ch: c, prog } if gm(prog).is_some() => syn.process_midi_message(ch(c), 0xC0, gm(prog).unwrap() as i32, 0),
             Msg::Sysex { sub: 0, arg } => transpose = ((arg << 1) as i8 >> 1) as i32,
             _ => {}
         }

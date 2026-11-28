@@ -1,7 +1,7 @@
 //! Reader for Prince of Persia `.DAT` archives.
 //! Layout: u32 index offset, then u16 index size; at the index offset: u16 count, count * {u16 id, u32 offset, u16 size}.
 //! Each resource is a 1-byte checksum followed by `size` payload bytes.
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{collections::BTreeMap, io, path::Path};
 
 pub struct Dat {
     data: Vec<u8>,
@@ -21,7 +21,7 @@ fn bad() -> io::Error {
 
 impl Dat {
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
-        Self::from_bytes(fs::read(path)?)
+        Self::from_bytes(crate::vfs::read(path.as_ref())?)
     }
 
     pub fn from_bytes(data: Vec<u8>) -> io::Result<Self> {

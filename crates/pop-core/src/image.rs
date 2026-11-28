@@ -11,7 +11,12 @@ pub struct Image {
 }
 
 /// 6-bit VGA palette entries -> RGB8. Palette resource: u16 id, u8, u8 count, then `count` * (r,g,b) at offset 4.
+/// Byte 2 = 0x88: 8-bit entries, count 0 = 256 (the Mac data source's palettes, `crate::mac::palette8`).
 pub fn palette(res: &[u8]) -> Option<Vec<[u8; 3]>> {
+    if res.get(2) == Some(&0x88) {
+        let n = match *res.get(3)? { 0 => 256, n => n as usize };
+        return Some(res.get(4..4 + 3 * n)?.chunks(3).map(|v| [v[0], v[1], v[2]]).collect());
+    }
     let n = *res.get(3)? as usize;
     let c = res.get(4..4 + 3 * n)?;
     Some(c.chunks(3).map(|v| [0, 1, 2].map(|i| (v[i] as u32 * 255 / 63) as u8)).collect())
@@ -44,7 +49,9 @@ pub fn decode(res: &[u8]) -> Option<Image> {
     let mut pixels = vec![0u8; width * height];
     for y in 0..height {
         for x in 0..width {
-            pixels[y * width + x] = if bpp == 4 {
+            pixels[y * width + x] = if bpp == 8 {
+                out[y * stride + x] // the Mac data source's images (`crate::mac::image8`)
+            } else if bpp == 4 {
                 out[y * stride + x / 2] >> (4 - 4 * (x % 2)) & 15
             } else {
                 out[y * stride + x / 8] >> (7 - x % 8) & 1

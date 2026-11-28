@@ -174,4 +174,18 @@ mod tests {
         let diff: Vec<String> = now.lines().zip(want.lines()).filter(|(a, b)| a != b).map(|(a, b)| format!("now {a} / golden {b}")).collect();
         assert!(diff.is_empty() && now.lines().count() == want.lines().count(), "level data changed (level room hash):\n{}", diff.join("\n"));
     }
+
+    /// The Mac version's 16 LEVL resources, converted (`mac::Mac::levels`), give the same golden hashes as the DOS levels.
+    #[test]
+    fn level_golden_mac() {
+        let Some(mac) = crate::mac::tests::open_or_skip() else { return };
+        let d = Dat::from_bytes(crate::mac::build_dat(&mac.levels())).unwrap();
+        let now: String = (2000..=2015u16)
+            .flat_map(|id| {
+                let l = Level::parse(d.get(id).unwrap()).unwrap();
+                (1..=ROOMS).map(move |r| format!("{} {r} {:016x}\n", id - 2000, room_hash(&l, r))).collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(now, std::fs::read_to_string(GOLDEN).unwrap().replace("\r\n", "\n"));
+    }
 }

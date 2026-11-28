@@ -428,7 +428,7 @@ mod tests {
             let sf = std::sync::Arc::new(rustysynth::SoundFont::new(&mut std::io::BufReader::new(std::fs::File::open(path(i)).unwrap())).unwrap());
             let load = t.elapsed();
             let t = std::time::Instant::now();
-            let pcm = crate::music::render_sf(&smf, &sf, crate::music::SF_RATE);
+            let pcm = crate::music::render_sf(&smf, &sf, crate::music::SF_RATE, false);
             eprintln!("{}: load {load:?}, render {:.1} s of audio in {:?}", FONTS[i].name, pcm.len() as f32 / crate::music::SF_RATE as f32, t.elapsed());
             assert!(pcm.iter().filter(|s| s.abs() > 0.01).count() > pcm.len() / 20, "mostly silent");
         }

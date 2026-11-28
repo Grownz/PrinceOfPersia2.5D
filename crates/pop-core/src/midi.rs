@@ -130,6 +130,53 @@ impl Smf {
     }
 }
 
+
+/// Mac version: the cues' program numbers 0..27 are the game's 28 sampled INST resources (docs/audio.md, mac.md).
+/// (General MIDI program, octave shift of the sounding pitch against the key, AdLib bank patch of the DOS driver).
+/// Shift = pitch of the sample minus its root key, rounded to octaves (`u` rows are unpitched or unreliable: 0). GM and AdLib
+/// picks are by instrument name and by the DOS role of the patch (INFERRED, not listened to).
+pub const MAC_MAP: [(u8, i8, u8); 28] = [
+    (104, -12, 14), (104, 12, 1), (33, -12, 2), (73, 0, 6), (47, 0, 4), (14, 0, 5), (73, 0, 9), (89, 0, 6), (104, 0, 14), (104, 12, 1),
+    (46, 12, 14), (20, 0, 12), (0, 0, 0), (61, 0, 8), (89, 0, 13), (117, 0, 15), (61, 0, 8), (73, 0, 9), (73, 12, 9), (73, 12, 9),
+    (42, -12, 6), (42, 0, 6), (14, 0, 5), (38, -12, 2), (46, 0, 14), (0, 0, 0), (73, 12, 1), (46, 0, 14),
+];
+
+impl Smf {
+    /// A Mac cue: a program change >= 18 (DOS files only use the 18 AdLib patches).
+    pub fn is_mac(&self) -> bool {
+        self.events.iter().any(|e| matches!(e.msg, Msg::Program { prog, .. } if prog >= 18))
+    }
+    /// Rewrites a Mac cue into the shape the DOS paths play unchanged: programs become AdLib patch indices (`gm` = General MIDI
+    /// programs for the SoundFont path, which then must not go through GM_MAP), keys carry the instrument's octave shift, and
+    /// the file gets transpose +12 (equal to General MIDI pitch, see `render_sf`). Channels without a program change use the
+    /// program = channel default of the DOS driver.
+    pub fn remap_mac(&self, gm: bool) -> Smf {
+        let pick = |p: u8| MAC_MAP.get(p as usize).map_or(0, |m| if gm { m.0 } else { m.2 });
+        let shift = |p: u8| MAC_MAP.get(p as usize).map_or(0, |m| m.1 as i32);
+        let mut prog: [u8; 16] = std::array::from_fn(|c| c as u8);
+        let mut held = std::collections::HashMap::new(); // (ch, key) -> shifted key, so a note off follows a program change
+        let mut events = vec![Event { tick: 0, micros: 0, msg: Msg::Sysex { sub: 0, arg: 12 } }];
+        events.extend((0..16u8).map(|ch| Event { tick: 0, micros: 0, msg: Msg::Program { ch, prog: pick(ch) } }));
+        for e in &self.events {
+            let msg = match e.msg {
+                Msg::Program { ch, prog: p } => {
+                    prog[ch as usize & 15] = p;
+                    Msg::Program { ch, prog: pick(p) }
+                }
+                Msg::NoteOn { ch, key, vel } => {
+                    let k = (key as i32 + shift(prog[ch as usize & 15])).clamp(0, 127) as u8;
+                    held.insert((ch, key), k);
+                    Msg::NoteOn { ch, key: k, vel }
+                }
+                Msg::NoteOff { ch, key } => Msg::NoteOff { ch, key: held.remove(&(ch, key)).unwrap_or(key) },
+                Msg::Control { .. } | Msg::Bend { .. } | Msg::Pressure { .. } | Msg::Sysex { .. } => continue, // ignored by the driver anyway
+            };
+            events.push(Event { msg, ..*e });
+        }
+        Smf { division: self.division, events, length_micros: self.length_micros }
+    }
+}
+
 fn vlq(d: &[u8], p: &mut usize) -> Option<u32> {
     let mut v = 0u32;
     for _ in 0..4 {
@@ -191,6 +238,19 @@ mod tests {
         // docs/audio.md 3.1: sound 54 = 24.29 s
         let s = Smf::parse(&d.get(10054).unwrap()[1..]).unwrap();
         assert!((s.secs() - 24.29).abs() < 0.01, "{}", s.secs());
+        // a Mac cue carries INST programs 0..27: after the remap they are AdLib patches again
+        let s = if s.is_mac() { s.remap_mac(false) } else { s };
         assert!(s.events.iter().all(|e| match e.msg { Msg::Program { prog, .. } => prog < 18, _ => true }));
+    }
+
+    #[test]
+    fn mac_remap_programs_shift_and_note_off() {
+        // channel 0: Mac program 2 (Bass: AdLib 2, GM 33, shift -12), key 60 on, program 20 (Cello C3, shift -12) mid-note, key 60 off
+        let ev = |msg| Event { tick: 0, micros: 0, msg };
+        let s = Smf { division: 480, events: vec![ev(Msg::Program { ch: 0, prog: 2 }), ev(Msg::NoteOn { ch: 0, key: 60, vel: 90 }), ev(Msg::Program { ch: 0, prog: 18 }), ev(Msg::NoteOff { ch: 0, key: 60 })], length_micros: 1 };
+        assert!(s.is_mac());
+        let m = s.remap_mac(false).events.into_iter().map(|e| e.msg).collect::<Vec<_>>();
+        assert!(m.contains(&Msg::NoteOn { ch: 0, key: 48, vel: 90 }) && m.contains(&Msg::NoteOff { ch: 0, key: 48 }) && m.contains(&Msg::Program { ch: 0, prog: 9 }));
+        assert!(s.remap_mac(true).events.iter().any(|e| e.msg == Msg::Program { ch: 0, prog: 33 }));
     }
 }

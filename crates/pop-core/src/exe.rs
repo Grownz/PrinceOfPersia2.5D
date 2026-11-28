@@ -1,7 +1,29 @@
 //! Tables embedded in PRINCE.EXE (version 1.1): frame tables (kid, guard-type characters, cutscenes)
 //! and animation sequences.
 //! File offset = data-segment offset + `DS_BASE`. Layout found by analysis of the shipped binary.
-use std::{fs, io, path::Path};
+use std::{io, path::Path};
+
+/// A PRINCE.EXE-shaped image holding only the tables this module reads, at their v1.1 places (the Mac data source builds its
+/// tables this way, `crate::mac`). `code` is sequence bytecode placed at data-segment offset `code_at`; `seq_starts` are the
+/// data-segment offsets of sequences 1..=114.
+pub fn synthesize(kid: &[Frame], guard: &[Frame], cut: &[Frame], sword: &[(u8, i8, i8)], prio: &[u8], seq_starts: &[u16], code: &[u8], code_at: u16) -> Vec<u8> {
+    let mut d = vec![0u8; (DS_BASE + code_at as usize + code.len()).max(126_304)];
+    d[VERSION_AT..][..VERSION.len()].copy_from_slice(VERSION);
+    for (at, f) in [(KID_FRAMES_AT, kid), (GUARD_FRAMES_AT, guard), (CUT_FRAMES_AT, cut)] {
+        for (i, f) in f.iter().enumerate() {
+            d[at + i * 5..][..5].copy_from_slice(&[f.image, f.sword, f.dx as u8, f.dy as u8, f.flags]);
+        }
+    }
+    for (i, &(im, dx, dy)) in sword.iter().take(51).enumerate() {
+        d[DS_BASE + 0x1726 + i * 3..][..3].copy_from_slice(&[im, dx as u8, dy as u8]);
+    }
+    d[DS_BASE + 0x2528..][..prio.len().min(57)].copy_from_slice(&prio[..prio.len().min(57)]);
+    for (i, s) in seq_starts.iter().take(SEQUENCES).enumerate() {
+        d[SEQ_OFFSETS_AT + i * 2..][..2].copy_from_slice(&s.to_le_bytes());
+    }
+    d[DS_BASE + code_at as usize..][..code.len()].copy_from_slice(code);
+    d
+}
 
 const DS_BASE: usize = 112832;
 const VERSION_AT: usize = 112986;
@@ -60,7 +82,10 @@ pub struct Exe(Vec<u8>);
 
 impl Exe {
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
-        let d = fs::read(path)?;
+        Self::from_bytes(crate::vfs::read(path.as_ref())?)
+    }
+
+    pub fn from_bytes(d: Vec<u8>) -> io::Result<Self> {
         if d.get(VERSION_AT..VERSION_AT + VERSION.len()) != Some(VERSION) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "unsupported PRINCE.EXE (expected v1.1)"));
         }

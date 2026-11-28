@@ -1,0 +1,131 @@
+//! Tests on the user's own Mac disk image: POP_MAC_IMG (the image or its folder) or `Original_data_mac/` at the repository
+//! root. Without it every test prints "skipping" and passes (CI has no game data).
+use super::*;
+use crate::dat::Dat;
+
+/// The Mac data, parsed once per test run; None (with a message) when no image is there.
+pub(crate) fn open_or_skip() -> Option<&'static Mac> {
+    static MAC: std::sync::OnceLock<Option<Mac>> = std::sync::OnceLock::new();
+    let m = MAC.get_or_init(|| {
+        let p = std::env::var_os("POP_MAC_IMG").map(std::path::PathBuf::from).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../Original_data_mac").into());
+        find_image(&p).and_then(|f| Mac::open(f).ok())
+    });
+    if m.is_none() {
+        eprintln!("skipping: no Mac disk image (set POP_MAC_IMG or put it into Original_data_mac)");
+    }
+    m.as_ref()
+}
+
+fn dos(f: &str) -> Option<Dat> {
+    Dat::open(format!("{}/../../Original_data/{f}", env!("CARGO_MANIFEST_DIR"))).ok()
+}
+
+#[test]
+fn volume_and_resources() {
+    let Some(m) = open_or_skip() else { return };
+    assert_eq!(m.app.all(b"LEVL").count(), 16);
+    assert_eq!(m.app.all(b"MIDI").count(), 24);
+    let (r, data) = m.color.as_ref().expect("Persia(COLOR)");
+    assert_eq!((r.all(b"SHPD").count(), r.all(b"SHPT").count(), data.len()), (19, 19, 470_375));
+    assert_eq!(m.clut(2000).unwrap().len(), 201);
+    assert_eq!(m.globals().unwrap().len(), 27112, "DATA 0 + ZERO 0 must fill the A5 world exactly");
+}
+
+#[test]
+fn levels_match_the_dos_bytes_that_are_read() {
+    let Some(m) = open_or_skip() else { return };
+    let lv = m.levels();
+    assert_eq!(lv.len(), 16);
+    let Some(d) = dos("LEVELS.DAT") else { return eprintln!("skipping the DOS comparison: no Original_data") };
+    for (id, p) in &lv {
+        assert_eq!(p[..2287], d.get(*id).unwrap()[..2287], "level {}", id - 2000);
+    }
+}
+
+#[test]
+fn all_colour_shapes_decode() {
+    let Some(m) = open_or_skip() else { return };
+    let b = m.shape_blocks().unwrap();
+    let (slots, ok): (usize, usize) = b.values().map(|v| (v.len(), v.iter().flatten().count())).fold((0, 0), |a, c| (a.0 + c.0, a.1 + c.1));
+    // 820 shapes in 19 blocks, every one ends with its end marker inside its box
+    assert_eq!((b.len(), ok), (19, 820), "{slots} slots");
+    // the kid's first running frame: a figure about twice the DOS size (DOS KID.DAT 401 is 13 x 34... see the halved check)
+    let k = b[&400][1].as_ref().unwrap();
+    assert!(k.px.iter().flatten().count() > 200 && k.px.iter().all(|p| p.map_or(true, |v| v <= 200)));
+    if let Some(kd) = dos("KID.DAT") {
+        let (h, w) = crate::image::image_sizes(&kd, 401, 1)[0];
+        let half = halve(k);
+        assert!((half.w as i32 - w as i32).abs() <= 3 && (half.h as i32 - h as i32).abs() <= 3, "halved {}x{} vs DOS {w}x{h}", half.w, half.h);
+    }
+}
+
+#[test]
+fn sounds_and_music() {
+    let Some(m) = open_or_skip() else { return };
+    let s = m.sounds();
+    // id 0 (land hard) is a csnd: 1657 samples at 11127 Hz (DOS: 1655 at 11000 Hz)
+    let r = &s[&10000];
+    assert_eq!((r[0], u16::from_le_bytes([r[1], r[2]]), u16::from_le_bytes([r[3], r[4]]) as usize, r.len() - 8), (1, RATE, 1657, 1657));
+    assert_eq!(s[&10015][0], 0x81);
+    let mu = m.music();
+    // 24 MIDI resources: 4057 takes cue 56 (4056 dropped), 4060 has no DOS cue
+    assert_eq!(mu.len(), 22);
+    // the digitized effects of the DOS game (0..=23, 44..=49, 51) are all there, plus 38
+    assert!((0..=23).chain(44..=49).chain([51, 38]).all(|n| s.contains_key(&(10000 + n))));
+    for (id, b) in &mu {
+        let smf = crate::midi::Smf::parse(&b[1..]).unwrap_or_else(|| panic!("cue {id}"));
+        assert!(smf.secs() > 0.5);
+    }
+    assert!(mu.values().any(|b| crate::midi::Smf::parse(&b[1..]).unwrap().is_mac()));
+}
+
+#[test]
+fn tables_and_sequences_match_dos() {
+    let Some(m) = open_or_skip() else { return };
+    let e = crate::exe::Exe::from_bytes(m.exe().unwrap()).unwrap();
+    // every sequence decodes and ends in a jump inside the code
+    for n in 1..=crate::exe::SEQUENCES {
+        assert!(e.sequence(n).is_some(), "seq {n}");
+    }
+    let Ok(d) = crate::exe::Exe::open(format!("{}/../../Original_data/PRINCE.EXE", env!("CARGO_MANIFEST_DIR"))) else { return };
+    assert_eq!(e.kid_frames(), d.kid_frames());
+    assert_eq!(e.cutscene_frames(), d.cutscene_frames());
+    assert_eq!(e.guard_frames()[..40], d.guard_frames()[..40]);
+    // follow each sequence through its jumps (to a loop or 60 ops) and compare what it does
+    let trace = |x: &crate::exe::Exe, n: usize| {
+        let (mut out, mut at, mut seen) = (Vec::new(), x.seq_offset(n).unwrap(), std::collections::HashSet::new());
+        'run: while out.len() < 60 && seen.insert(at) {
+            for op in x.ops_from(at).unwrap() {
+                match op {
+                    crate::exe::Op::Jmp(t) => {
+                        at = t;
+                        continue 'run;
+                    }
+                    crate::exe::Op::JmpIfFeather(_) => out.push(None),
+                    o => out.push(Some(o)),
+                }
+            }
+        }
+        out
+    };
+    let differ: Vec<usize> = (1..=crate::exe::SEQUENCES).filter(|&n| trace(&e, n) != trace(&d, n)).collect();
+    // the Mac's own changes: 27 (another start), 70 and 100 (later ops), 111 (a step of 13 instead of 12)
+    assert!(differ.len() <= 4, "sequences differing from DOS: {differ:?}");
+    let (ms, ds) = (e.sound_priorities(), d.sound_priorities());
+    assert_eq!(ms.iter().zip(&ds).filter(|(a, b)| a != b).count(), 1, "the Mac lowers sound 24's priority only");
+}
+
+#[test]
+fn files_cover_what_the_app_opens() {
+    let Some(m) = open_or_skip() else { return };
+    let f = m.files();
+    for n in ["LEVELS.DAT", "PRINCE.EXE", "KID.DAT", "PRINCE.DAT", "GUARD.DAT", "GUARD1.DAT", "GUARD2.DAT", "FAT.DAT", "SKEL.DAT", "VIZIER.DAT", "SHADOW.DAT", "TITLE.DAT", "PV.DAT", "VDUNGEON.DAT", "VPALACE.DAT", "DIGISND1.DAT", "MIDISND1.DAT"] {
+        assert!(f.contains_key(n), "{n}");
+    }
+    let kid = Dat::from_bytes(f["KID.DAT"].clone()).unwrap();
+    let im = crate::image::decode(kid.get(401).unwrap()).unwrap();
+    assert_eq!(im.bpp, 8);
+    let pal = crate::image::palette(kid.get(400).unwrap()).unwrap();
+    assert_eq!(pal.len(), 256);
+    assert!(im.pixels.iter().any(|&p| p != 0));
+}

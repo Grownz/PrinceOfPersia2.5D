@@ -1,0 +1,409 @@
+//! The Macintosh version (1992) as a data source: reads the user's own HFS disk image and converts its levels, sounds, music,
+//! tables and colour graphics into the DOS file layout the rest of the engine reads (docs/mac.md). Nothing is written to disk:
+//! `Mac::files` returns the DOS-named .DAT / PRINCE.EXE images in memory, `crate::vfs::mount` serves them.
+pub mod hfs;
+pub mod lzss;
+pub mod rsrc;
+pub mod shapes;
+
+use crate::exe::Frame;
+use rsrc::Rsrc;
+use std::collections::BTreeMap;
+use std::{io, path::Path};
+
+pub(crate) fn be16(b: &[u8], o: usize) -> Option<u16> {
+    Some(u16::from_be_bytes([*b.get(o)?, *b.get(o + 1)?]))
+}
+pub(crate) fn be32(b: &[u8], o: usize) -> Option<u32> {
+    Some(u32::from_be_bytes([*b.get(o)?, *b.get(o + 1)?, *b.get(o + 2)?, *b.get(o + 3)?]))
+}
+
+fn bad(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
+}
+
+/// Nominal rate of the Mac's sampled sounds ('snd ' headers say 11127 Hz; 'csnd' carry none).
+pub const RATE: u16 = 11127;
+
+pub struct Mac {
+    /// resource fork of the application "Prince of Persia"
+    pub app: Rsrc,
+    /// Persia(COLOR): resource fork (SHPD / SHPT) and data fork (packed shape blocks)
+    pub color: Option<(Rsrc, Vec<u8>)>,
+}
+
+impl Mac {
+    /// Reads a disk image: a classic HFS volume with the application "Prince of Persia" (found by its LEVL resources, not by
+    /// the file name of the image).
+    pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::from_image(&std::fs::read(path)?)
+    }
+
+    pub fn from_image(img: &[u8]) -> io::Result<Self> {
+        let (files, _) = hfs::files(img).ok_or_else(|| bad("not a readable HFS volume"))?;
+        let app = files
+            .iter()
+            .filter(|f| f.name == "Prince of Persia")
+            .find_map(|f| Rsrc::parse(&f.rsrc).filter(|r| r.get(b"LEVL", 0).is_some()))
+            .ok_or_else(|| bad("no Prince of Persia application on the volume"))?;
+        let color = files.iter().find(|f| f.name == "Persia(COLOR)").and_then(|f| Some((Rsrc::parse(&f.rsrc)?, f.data.clone())));
+        Ok(Mac { app, color })
+    }
+
+    /// The DOS-named files this source provides (see the module notes). Graphics only with the Persia(COLOR) pack.
+    pub fn files(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut out = BTreeMap::new();
+        let mut put = |name: &str, res: BTreeMap<u16, Vec<u8>>| {
+            out.insert(name.to_string(), build_dat(&res));
+        };
+        put("LEVELS.DAT", self.levels());
+        put("DIGISND1.DAT", self.sounds());
+        put("MIDISND1.DAT", self.music());
+        if let Some(g) = self.graphics() {
+            for (name, res) in g {
+                put(name, res);
+            }
+        }
+        if let Some(exe) = self.exe() {
+            out.insert("PRINCE.EXE".into(), exe);
+        }
+        out
+    }
+
+    /// LEVL 0..15 -> LEVELS.DAT 2000 + n: the Mac record has 17 more bytes after the 2119 shared ones (the guard arrays follow
+    /// at 2136 instead of 2119); the DOS tail of 18 bytes is never read and stays 0.
+    pub fn levels(&self) -> BTreeMap<u16, Vec<u8>> {
+        self.app
+            .all(b"LEVL")
+            .filter(|(id, m)| (0..16).contains(id) && m.len() == 2304)
+            .map(|(id, m)| (2000 + id as u16, [&m[..2119], &m[2136..], &[0u8; 18][..]].concat()))
+            .collect()
+    }
+
+    /// Digitized effects as DOS sound resources 10000 + n (type 1, rate, count, 0, 8 bits, unsigned samples): 'snd ' 5000 + n
+    /// as stored, 'csnd' 5000 + n decompressed (a delta stream). Sound 15 (exit door) loops as in the DOS data (type 0x81).
+    pub fn sounds(&self) -> BTreeMap<u16, Vec<u8>> {
+        let mut out = BTreeMap::new();
+        let mut add = |id: i16, pcm: Vec<u8>| {
+            let n = id - 5000;
+            if (0..100).contains(&n) && !pcm.is_empty() {
+                let mut r = vec![if n == 15 { 0x81 } else { 1 }];
+                r.extend(RATE.to_le_bytes());
+                r.extend((pcm.len().min(65535) as u16).to_le_bytes());
+                r.extend([0, 0, 8]);
+                r.extend(&pcm[..pcm.len().min(65535)]);
+                out.insert(10000 + n as u16, r);
+            }
+        };
+        for (id, b) in self.app.all(b"snd ") {
+            if let Some(p) = snd_pcm(b) {
+                add(id, p);
+            }
+        }
+        for (id, b) in self.app.all(b"csnd") {
+            if let Some(p) = csnd_pcm(b) {
+                add(id, p);
+            }
+        }
+        out
+    }
+
+    /// MIDI 4000 + n -> MIDISND resource 10000 + n (type byte 2 + the SMF); the Mac's epilogue 4057 is the DOS cue 56.
+    pub fn music(&self) -> BTreeMap<u16, Vec<u8>> {
+        let mut out = BTreeMap::new();
+        let mut ids: Vec<(i16, &[u8])> = self.app.all(b"MIDI").collect();
+        ids.sort_by_key(|&(id, _)| id == 4057); // 4057 last: it replaces a 4056 if there is one
+        for (id, b) in ids {
+            let n = if id == 4057 { 56 } else { id - 4000 };
+            if (0..=56).contains(&n) {
+                out.insert(10000 + n as u16, [&[2u8][..], b].concat());
+            }
+        }
+        out
+    }
+
+    /// The application's DATA 0 with the runs of zeros from ZERO 0 put back (CODE 1's start-up loop copies DATA word by word;
+    /// after every zero word ZERO gives the number of further zero bytes): the A5 world, A5 = its end.
+    pub fn globals(&self) -> Option<Vec<u8>> {
+        let (d, z) = (self.app.get(b"DATA", 0)?, self.app.get(b"ZERO", 0)?);
+        let (mut out, mut zi) = (Vec::with_capacity(32768), 0);
+        for w in d.chunks(2) {
+            out.extend_from_slice(w);
+            if w == [0, 0] {
+                out.resize(out.len() + be16(z, zi)? as usize, 0);
+                zi += 2;
+            }
+        }
+        Some(out)
+    }
+
+    /// A PRINCE.EXE-shaped image with the tables the engine reads (exe.rs), taken from the Mac globals: kid / guard /
+    /// cutscene frames (6-byte records, byte 0 unused), sword positions (4-byte records), sound priorities and the
+    /// sequences. Offsets are those of the 1992 release (A5 world of 27112 bytes); another build returns None.
+    pub fn exe(&self) -> Option<Vec<u8>> {
+        let g = self.globals()?;
+        if g.len() != 27112 {
+            return None;
+        }
+        let frames = |at: usize, n: usize| -> Vec<Frame> {
+            (0..n).map(|i| &g[at + i * 6 + 1..at + i * 6 + 6]).map(|b| Frame { image: b[0], sword: b[1], dx: b[2] as i8, dy: b[3] as i8, flags: b[4] }).collect()
+        };
+        let sword: Vec<(u8, i8, i8)> = g[7452..7452 + 51 * 4].chunks(4).map(|b| (b[0], b[1] as i8, b[2] as i8)).collect();
+        let (starts, code) = sequences(&g, SEQ_CODE_AT)?;
+        Some(crate::exe::synthesize(&frames(5243, crate::exe::KID_FRAMES), &frames(6695, crate::exe::GUARD_FRAMES), &frames(6935, crate::exe::CUT_FRAMES), &sword, &g[8922..8922 + 57], &starts, &code, SEQ_CODE_AT))
+    }
+
+    /// clut resource -> RGB8 entries (16-bit components, high byte kept).
+    pub fn clut(&self, id: i16) -> Option<Vec<[u8; 3]>> {
+        let c = self.app.get(b"clut", id)?;
+        let n = be16(c, 6)? as usize + 1;
+        (0..n).map(|i| Some([be16(c, 10 + i * 8)?, be16(c, 12 + i * 8)?, be16(c, 14 + i * 8)?].map(|v| (v >> 8) as u8))).collect()
+    }
+
+    /// The 19 shape blocks of the COLOR pack: block id -> slots (decoded shapes; None = empty slot or undecodable).
+    pub fn shape_blocks(&self) -> Option<BTreeMap<i16, Vec<Option<shapes::Shape>>>> {
+        let (r, data) = self.color.as_ref()?;
+        let mut out = BTreeMap::new();
+        for (id, d) in r.all(b"SHPD") {
+            let (off, packed, size) = (be32(d, 0)? as usize, be32(d, 4)? as usize, be32(d, 8)? as usize);
+            let blob = lzss::shapes(data.get(off..off + packed)?, size)?;
+            let slots = shapes::split(&blob, r.get(b"SHPT", id)?).into_iter().map(|s| s.and_then(shapes::decode)).collect();
+            out.insert(id, slots);
+        }
+        Some(out)
+    }
+
+    /// The graphics DATs: every Mac shape at its DOS resource id, halved to the DOS resolution (the COLOR art is drawn at
+    /// twice the size), as 8-bit images on clut 2000 (see `image8`), and the palettes as 8-bit palette resources.
+    pub fn graphics(&self) -> Option<Vec<(&'static str, BTreeMap<u16, Vec<u8>>)>> {
+        let blocks = self.shape_blocks()?;
+        let clut = self.clut(2000)?;
+        let pal = palette8(&clut);
+        // (file, Mac block, DOS id of slot 0, palette ids)
+        const MAP: [(&str, i16, &[u16], &[u16]); 18] = [
+            ("KID.DAT", 400, &[400], &[400]),
+            ("GUARD.DAT", 1750, &[750], &[750]),
+            ("SKEL.DAT", 2750, &[750], &[750]),
+            ("FAT.DAT", 3750, &[750], &[750]),
+            ("SHADOW.DAT", 4750, &[750], &[750]),
+            ("VIZIER.DAT", 5750, &[750], &[750]),
+            ("PRINCE.DAT", 150, &[150], &[150]),
+            ("PRINCE.DAT", 700, &[700], &[700]),
+            ("TITLE.DAT", 40, &[40], &[40]),
+            ("TITLE.DAT", 50, &[50], &[50]),
+            ("PV.DAT", 800, &[800], &[800]),
+            ("PV.DAT", 850, &[850], &[850]),
+            ("PV.DAT", 900, &[900], &[900]),
+            ("PV.DAT", 950, &[950], &[950]),
+            ("PV.DAT", 960, &[960], &[]),
+            // tiles: slot i is DOS 200 + i and 1200 + i (VDUNGEON / VPALACE keep the image under one of the two)
+            ("VDUNGEON.DAT", 1200, &[200, 1200], &[200]),
+            ("VPALACE.DAT", 2200, &[200, 1200], &[200]),
+            ("VDUNGEON.DAT", 1360, &[360], &[360]),
+        ];
+        let mut files: BTreeMap<&'static str, BTreeMap<u16, Vec<u8>>> = BTreeMap::new();
+        for (file, block, bases, pals) in MAP {
+            let f = files.entry(file).or_default();
+            for &p in pals {
+                f.insert(p, pal.clone());
+            }
+            for (i, s) in blocks.get(&block).into_iter().flatten().enumerate() {
+                let Some(s) = s else { continue };
+                for &b in bases {
+                    f.entry(b + i as u16).or_insert_with(|| image8(&halve(s)));
+                }
+            }
+        }
+        // the palace's wall blocks, and the guard palettes (dungeon / palace) and colours
+        let pb: Vec<_> = blocks.get(&2360).into_iter().flatten().enumerate().filter_map(|(i, s)| Some((360 + i as u16, image8(&halve(s.as_ref()?))))).collect();
+        let vp = files.entry("VPALACE.DAT").or_default();
+        vp.insert(360, pal.clone());
+        vp.extend(pb);
+        for f in ["GUARD1.DAT", "GUARD2.DAT"] {
+            files.entry(f).or_default().insert(750, pal.clone());
+        }
+        files.entry("PRINCE.DAT").or_default().insert(10, self.guard_colours(&clut));
+        Some(files.into_iter().collect())
+    }
+
+    /// PRINCE.DAT resource 10 for the Mac: 8 guard colours, each a whole clut 2000 (8-bit RGB) with the 13 entries from
+    /// clut 3000 + c put at index 105 (INFERRED: the skin entries 105 / 106 start the range; not checked against the game).
+    fn guard_colours(&self, base: &[[u8; 3]]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for c in 0..8 {
+            let mut p = base.to_vec();
+            for (k, e) in self.clut(3000 + c).unwrap_or_default().into_iter().enumerate() {
+                if let Some(slot) = p.get_mut(GUARD_COLOUR_AT + k) {
+                    *slot = e;
+                }
+            }
+            out.extend(p.iter().flatten());
+        }
+        out
+    }
+}
+
+pub const GUARD_COLOUR_AT: usize = 105;
+
+/// Start of the sequence bytecode in the globals; the label table (u32 A5-relative pointers, entry 0 unused) follows it at
+/// `LABELS_AT`, then one byte per sequence (its label).
+const SEQ_CODE_AT: u16 = 23914;
+const LABELS_AT: usize = 26316;
+
+/// Mac sequences -> DOS bytecode. The Mac jump is `FF label` (`F7 label` for the feather jump), padded to an even address; the
+/// label table gives the target. A label's own spot holds a jump to itself + its length (a jump to the next instruction), which
+/// is dropped. Returns the DOS start offsets of sequences 1..=114 and the code, both placed at data-segment offset `at`.
+fn sequences(g: &[u8], at: u16) -> Option<(Vec<u16>, Vec<u8>)> {
+    let a5 = g.len() as i64;
+    let mut labels = vec![0usize];
+    while let Some(v) = be32(g, LABELS_AT + 4 * labels.len()) {
+        if v < 0xFFFF_0000 {
+            break;
+        }
+        labels.push((a5 + v as i32 as i64) as usize);
+    }
+    let seq_tab = g.get(LABELS_AT + 4 * labels.len()..)?;
+    let (start, end) = (SEQ_CODE_AT as usize, LABELS_AT);
+    // pass 1: tokens (mac position, length, kind)
+    let mut toks = Vec::new();
+    let mut p = start;
+    while p < end {
+        let b = g[p];
+        let n = match b {
+            0xFF | 0xF7 => {
+                let q = p + 2;
+                q + (q & 1) - p
+            }
+            0xFB | 0xFA | 0xF9 | 0xF3 | 0xF2 => 2,
+            0xF8 => 3,
+            _ => 1,
+        };
+        toks.push((p, n));
+        p += n;
+    }
+    let target = |p: usize| labels.get(g[p + 1] as usize).copied().filter(|&t| t != 0);
+    // pass 2: new offsets (a dropped fall-through jump takes no bytes), then the code with relocated jumps
+    let mut new_at = std::collections::HashMap::new();
+    let mut len = 0usize;
+    for &(p, n) in &toks {
+        new_at.insert(p, at as usize + len);
+        len += match g[p] {
+            0xFF if target(p) == Some(p + n) => 0,
+            0xFF | 0xF7 => 3,
+            _ => n,
+        };
+    }
+    new_at.insert(end, at as usize + len);
+    let mut code = Vec::with_capacity(len);
+    for &(p, n) in &toks {
+        match g[p] {
+            0xFF if target(p) == Some(p + n) => {}
+            op @ (0xFF | 0xF7) => {
+                let t = *new_at.get(&target(p)?)? as u16;
+                code.push(op);
+                code.extend(t.to_le_bytes());
+            }
+            _ => code.extend_from_slice(&g[p..p + n]),
+        }
+    }
+    let starts = (1..=crate::exe::SEQUENCES).map(|s| Some(*new_at.get(labels.get(*seq_tab.get(s)? as usize)?)? as u16)).collect::<Option<Vec<_>>>()?;
+    Some((starts, code))
+}
+
+/// 'snd ' (format 1 or 2): the sampled sound header the first command points at; samples (8-bit unsigned) after its 22 bytes.
+fn snd_pcm(b: &[u8]) -> Option<Vec<u8>> {
+    let fmt = be16(b, 0)?;
+    let cmds_at = if fmt == 1 { 4 + be16(b, 2)? as usize * 6 + 2 } else { 6 };
+    let ptr = be32(b, cmds_at + 4)? as usize;
+    let len = be32(b, ptr + 4)? as usize;
+    b.get(ptr + 22..ptr + 22 + len).map(|s| s.to_vec())
+}
+
+/// 'csnd': u32 length, LZSS; the result has a 36-byte header, then signed 8-bit deltas from the start value 60 (its byte 35).
+fn csnd_pcm(b: &[u8]) -> Option<Vec<u8>> {
+    let d = lzss::csnd(b.get(4..)?, be32(b, 0)? as usize)?;
+    let mut v = *d.get(35)?;
+    Some(d.get(36..)?.iter().map(|&x| {
+        v = v.wrapping_add(x);
+        v
+    }).collect())
+}
+
+/// A shape halved (2x2 cells -> 1 pixel: the most common opaque index when at least two of the four are opaque).
+pub fn halve(s: &shapes::Shape) -> shapes::Shape {
+    let (w, h) = (s.w.div_ceil(2), s.h.div_ceil(2));
+    let mut px = vec![None; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let cell: Vec<u8> = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter_map(|&(a, b)| if 2 * x + a < s.w && 2 * y + b < s.h { s.px[(2 * y + b) * s.w + 2 * x + a] } else { None }).collect();
+            if cell.len() >= 2 {
+                px[y * w + x] = cell.iter().copied().max_by_key(|&v| (cell.iter().filter(|&&c| c == v).count(), std::cmp::Reverse(v)));
+            }
+        }
+    }
+    shapes::Shape { w, h, dx: s.dx / 2, dy: s.dy / 2, px }
+}
+
+/// DOS image resource with 8 bits per pixel, uncompressed (flags 0x7000: bpp - 1 = 7, compression 0). Transparent = 0; a Mac
+/// pixel of index 0 (white) is moved to `WHITE`, a copy of entry 0 appended to the palette (`palette8`).
+pub fn image8(s: &shapes::Shape) -> Vec<u8> {
+    let mut r = Vec::with_capacity(6 + s.w * s.h);
+    r.extend((s.h as u16).to_le_bytes());
+    r.extend((s.w as u16).to_le_bytes());
+    r.extend(0x7000u16.to_le_bytes());
+    r.extend(s.px.iter().map(|p| match p {
+        None => 0,
+        Some(0) => WHITE,
+        Some(v) => *v,
+    }));
+    r
+}
+
+/// Palette index that stands for the Mac's colour 0 (0 itself means transparent in the DOS images).
+pub const WHITE: u8 = 255;
+
+/// 8-bit palette resource: u16 id (unused), 0x88 (marks 8-bit entries, `image::palette`), count, entries; 256 entries, the
+/// clut first, `WHITE` = clut entry 0.
+pub fn palette8(clut: &[[u8; 3]]) -> Vec<u8> {
+    let mut p: Vec<[u8; 3]> = clut.iter().copied().take(255).collect();
+    p.resize(255, [0; 3]);
+    p.push(clut.first().copied().unwrap_or([255; 3]));
+    let mut r = vec![0, 0, 0x88, 0];
+    r.extend(p.iter().flatten());
+    r
+}
+
+/// DOS .DAT container: u32 index offset, u16 index size, payloads each behind a checksum byte, index at the end.
+pub fn build_dat(res: &BTreeMap<u16, Vec<u8>>) -> Vec<u8> {
+    let mut out = vec![0u8; 6];
+    let mut idx = Vec::new();
+    for (&id, p) in res {
+        idx.push((id, out.len() as u32, p.len() as u16));
+        out.push(!p.iter().fold(0u8, |a, &b| a.wrapping_add(b)));
+        out.extend(p);
+    }
+    let at = out.len() as u32;
+    out.extend((idx.len() as u16).to_le_bytes());
+    for (id, o, s) in &idx {
+        out.extend(id.to_le_bytes());
+        out.extend(o.to_le_bytes());
+        out.extend(s.to_le_bytes());
+    }
+    out[..4].copy_from_slice(&at.to_le_bytes());
+    out[4..6].copy_from_slice(&(2 + 8 * idx.len() as u16).to_le_bytes());
+    out
+}
+
+/// A disk image in `dir` (any file name: found by content) with the Mac game, or `dir` itself when it is such a file.
+pub fn find_image(dir: &Path) -> Option<std::path::PathBuf> {
+    let ok = |p: &Path| std::fs::metadata(p).is_ok_and(|m| m.is_file() && (400_000..200_000_000).contains(&m.len())) && std::fs::read(p).is_ok_and(|d| hfs::is_hfs(&d) && Mac::from_image(&d).is_ok());
+    if dir.is_file() {
+        return ok(dir).then(|| dir.to_path_buf());
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+    entries.sort();
+    entries.into_iter().find(|p| ok(p))
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

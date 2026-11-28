@@ -31,3 +31,7 @@ tools/room_shots/__pycache__/
 tools/room_shots/out2/
 tools/room_shots/out_loose/
 tools/room_shots/out_carpet/
+
+# the user's own Mac disk image (Original_data_mac/*.img) and its extraction: game data, never committed
+Original_data_mac/
+PoP_Mac/

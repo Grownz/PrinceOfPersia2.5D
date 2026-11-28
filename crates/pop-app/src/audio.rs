@@ -108,10 +108,10 @@ fn render_clips(mode: &str, soundfont: &str) -> Vec<Option<(Pcm, u32)>> {
     let clips = (0..IDS)
         .map(|id| {
             // original mode: the game's clip where it has one, else the synthesized one; adlib / soundfont: MIDI first
-            let smf = || pop_core::midi::Smf::parse(midi.iter().find_map(|d| d.get(10000 + id as u16))?.get(1..)?);
+            let smf = |gm: bool| pop_core::midi::Smf::parse(midi.iter().find_map(|d| d.get(10000 + id as u16))?.get(1..)?).map(|m| if m.is_mac() { (m.remap_mac(gm), true) } else { (m, false) });
             let music = match (&sf, &bank) {
-                (Some(f), _) => smf().map(|m| Pcm { rate: crate::music::SF_RATE, samples: crate::music::render_sf(&m, f, crate::music::SF_RATE).into() }),
-                (None, Some(b)) => smf().map(|m| Pcm { rate: crate::music::RATE, samples: crate::music::render_opl(&m, b).into() }),
+                (Some(f), _) => smf(true).map(|(m, mac)| Pcm { rate: crate::music::SF_RATE, samples: crate::music::render_sf(&m, f, crate::music::SF_RATE, mac).into() }),
+                (None, Some(b)) => smf(false).map(|(m, _)| Pcm { rate: crate::music::RATE, samples: crate::music::render_opl(&m, b).into() }),
                 _ => None,
             };
             let pcm = music.or_else(|| orig.then(|| original(&dats, id)).flatten()).or_else(|| crate::synth::sound(id).map(|v| Pcm { rate: crate::synth::RATE, samples: v.into() }))?;
@@ -333,7 +333,12 @@ mod tests {
     fn decodes_original_sounds() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Original_data");
         let Ok(d) = pop_core::dat::Dat::open(format!("{dir}/DIGISND1.DAT")) else { return }; // no game data: nothing to test
-        let s = pop_core::dat::Dat::open(format!("{dir}/IBM_SND1.DAT")).unwrap();
+        let Ok(s) = pop_core::dat::Dat::open(format!("{dir}/IBM_SND1.DAT")) else {
+            // Mac data: no PC speaker files; id 0 is the csnd "land hard" at 11127 Hz (1657 samples, 2 more than DOS)
+            let p = super::original(&[d], 0).unwrap();
+            assert_eq!((p.rate, p.samples.len()), (11127, 1657));
+            return;
+        };
         let dats = [d, s];
         let p = super::original(&dats, 0).unwrap();
         assert_eq!((p.rate, p.samples.len()), (11000, 1655));
