@@ -31,3 +31,6 @@ tools/room_shots/__pycache__/
 tools/room_shots/out2/
 tools/room_shots/out_loose/
 tools/room_shots/out_carpet/
+
+# Macintosh disk image of the original (copyrighted, never committed)
+PoP_Mac/
