@@ -529,7 +529,7 @@ pub fn menu_action(mut ui: ResMut<MenuUi>, mut g: ResMut<Game>, a: Res<KidAssets
         Action::Quit => {
             exit.write(AppExit::Success);
         }
-        Action::Download(i) => crate::soundfont::start(i),
+        Action::Download(i) => crate::menu::dl_start(i),
         Action::Releases => {
             let _ = std::process::Command::new("explorer.exe").arg(crate::update::RELEASES).spawn(); // the default browser
         }
@@ -702,6 +702,12 @@ pub fn debug_menu(mut ui: ResMut<MenuUi>, mut f: ResMut<Flow>, mut hof: ResMut<H
                         _ => (Status::Installed, Status::Absent),
                     },
                 };
+                // the games rows show the same states (a busy download scaled to the image's size)
+                let game = |st: &Status| match st {
+                    Status::Busy { done, total, phase } if *total > 0 => Status::Busy { phase, done: crate::getdata::GAMES[1].bytes * done / total, total: crate::getdata::GAMES[1].bytes },
+                    o => o.clone(),
+                };
+                (crate::getdata::debug_set(0, Some(game(&b))), crate::getdata::debug_set(1, Some(game(&a))));
                 (debug_set(0, a), debug_set(1, b));
             }
             ui.menu = Some(m);

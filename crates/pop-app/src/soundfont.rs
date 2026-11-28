@@ -228,7 +228,9 @@ pub(crate) fn run(cmd: &mut Command, cancel: &AtomicBool) -> Result<(), String> 
 
 pub(crate) fn curl(url: &str, to: &std::path::Path) -> Command {
     let mut c = cmd("curl.exe");
-    c.args(["-L", "--fail", "--silent", "--show-error", "--proto", "=https", "--max-redirs", "5", "-o"]).arg(to).arg(url);
+    // https only; POP_DL_BASE (a local test server, docs/DEVELOPING.md) may be http
+    let proto = if std::env::var_os("POP_DL_BASE").is_some_and(|v| !v.is_empty()) { "=http,https" } else { "=https" };
+    c.args(["-L", "--fail", "--silent", "--show-error", "--proto", proto, "--max-redirs", "5", "-o"]).arg(to).arg(url);
     c
 }
 

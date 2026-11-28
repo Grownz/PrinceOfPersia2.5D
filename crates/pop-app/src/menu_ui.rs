@@ -376,7 +376,7 @@ pub fn mouse(
             P::ScrollTrack => m.scroll_thumb().is_some(),
             P::Row => row.is_some(),
             P::Track => matches!(row, Some(Row::Opt(i)) if matches!(OPTS[i].ctl, Ctl::Slider { .. } | Ctl::Steps)),
-            P::Btn(b) => matches!(row, Some(Row::Font(i)) if b < menu::font_buttons(&soundfont::status(i)).len()),
+            P::Btn(b) => matches!(row, Some(Row::Font(i)) if b < menu::font_buttons(&menu::dl_status(i)).len()),
             P::Opt(k) => m.open.is_some() && m.slot_idx(p.0).is_some_and(|i| i == m.sel) && matches!(row, Some(Row::Opt(i)) if k < OPTS[i].values.len()),
             _ => false,
         }
@@ -528,7 +528,7 @@ fn view(m: &Menu, idx: usize, row: Row, set: &Settings) -> View {
             v
         }
         Row::Font(i) => {
-            let fi = menu::font_info(i, set, &soundfont::status(i));
+            let fi = menu::font_info(i, set, &menu::dl_status(i));
             let nb = fi.btns.len();
             View { focus, wide: true, label: fi.title, sub: fi.sub, sub_warn: fi.warn, value: fi.status, bar: fi.bar, btns: fi.btns.iter().map(|b| b.label()).collect(), btn_focus: focus.then(|| m.sub.min(nb - 1)), ..default() }
         }

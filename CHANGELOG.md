@@ -5,6 +5,11 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Added
+- The Macintosh original as a second download source: the Internet Archive item PrinceOfPersia_img (the raw 6.3 MB disk image, checked by size and SHA-1, saved into `Original_data_mac` next to the exe). When neither a DOS nor a Mac copy is found, the missing-data window offers D = PC (DOS) version and M = Macintosh version, each with the licence sentence, progress, Esc to cancel and error handling; with exactly one copy present the game starts silently as before.
+- Settings > Downloads lists "Original game (PC, DOS)" and "Original game (Macintosh)" next to the SoundFonts: installed or not, size, licence notice, progress bar, cancel, delete. After a download the game says to restart; the choice window and Settings > Graphics > Original data work with both copies.
+- Dev hooks `POP_DL_BASE` (download base URL, for tests against a local server) and `POP_DATA_FAKE` (states of the missing-data window).
+
 ## [0.7.1] - 2026-11-28
 
 ### Changed

@@ -22,7 +22,17 @@ volume (without it the volume still gives levels, sounds and tables, but the app
 - Both found: `POP_DATA_SOURCE=pc|mac`, else `"data_source"` in settings.json, else a small window asks once (1 = PC,
   2 = Mac), saves the answer and restarts. Settings > Graphics > Original data switches later (applies at the next start:
   levels, sprites and tables are loaded once at start-up). The value of a source that was not found cannot be picked.
-- Neither: the missing-data window with the Internet Archive download (DOS only) as before.
+- Neither: the missing-data window offers the Internet Archive downloads: D = PC (DOS), M = Macintosh (below).
+
+## Download
+
+`getdata.rs` fetches the item <https://archive.org/details/PrinceOfPersia_img> (Brøderbund 1992, colour, uploaded 2023): its
+file `PrinceOfPersia.img` is a raw HFS image of 6,291,456 bytes (SHA-1 `c4c43663409d8db8e96fc51358016150f23cc439`, MD5
+`ff4a991d2172ea19d63bd62aa836085c` in the item's metadata), identical to the reference image of this project (size, MD5 and SHA-1
+compared). It needs no unwrapping (no zip, no DiskCopy header); the app checks size and SHA-1, copies it to
+`Original_data_mac\PrinceOfPersia.img` next to the exe and verifies that the loader reads it (`mac::find_image`), else the file is
+removed and the error shown. From the missing-data window (M) or Settings > Downloads ("Original game (Macintosh)": download,
+cancel, delete; a restart applies it). The other files of the item (cover screenshots, torrent, metadata) are not fetched.
 
 ## How it works
 

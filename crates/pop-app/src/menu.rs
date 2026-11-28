@@ -6,6 +6,7 @@
 //! highlighted entry of an open drop-down. The Settings page has a tab row (row 0) and one tab of option rows each; every
 //! option (`Opt`) is drawn as a slider, a checkbox or a drop-down (`Ctl`).
 use crate::settings::{self, Settings};
+use crate::getdata;
 use crate::soundfont::{self, Status};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,7 +94,7 @@ pub enum Row {
     Tabs,
     /// index into OPTS
     Opt(usize),
-    /// a downloadable SoundFont (index into soundfont::FONTS)
+    /// a download row: a SoundFont (index into soundfont::FONTS), then the original games (getdata::GAMES), see `dl_status`
     Font(usize),
     Item(Item),
 }
@@ -122,9 +123,9 @@ pub enum Action {
     Quit,
     /// OPTS[i] changed in the settings: apply it and save settings.json
     Changed(usize),
-    /// start downloading soundfont::FONTS[i] (the user confirmed the licence notice)
+    /// start downloading download row `i` (the user confirmed the licence notice)
     Download(usize),
-    /// soundfont::FONTS[i] was deleted
+    /// download row `i` was deleted
     Deleted(usize),
     /// open the project's release page in the browser
     Releases,
@@ -338,7 +339,84 @@ pub struct FontInfo {
     pub btns: Vec<FontBtn>,
 }
 
+/// Number of SoundFont rows; the rows after them are the original games (`getdata::GAMES`).
+const NF: usize = soundfont::FONTS.len();
+/// Rows of the Downloads tab.
+pub const DL_ROWS: usize = NF + getdata::GAMES.len();
+
+pub fn dl_status(i: usize) -> Status {
+    if i < NF { soundfont::status(i) } else { getdata::status(i - NF) }
+}
+
+fn dl_ask(i: usize) {
+    if i < NF { soundfont::ask(i) } else { getdata::ask(i - NF) }
+}
+
+fn dl_cancel(i: usize) {
+    if i < NF { soundfont::cancel(i) } else { getdata::cancel(i - NF) }
+}
+
+fn dl_ask_delete(i: usize) {
+    if i < NF { soundfont::ask_delete(i) } else { getdata::ask_delete(i - NF) }
+}
+
+fn dl_delete(i: usize) {
+    if i < NF { soundfont::delete(i) } else { getdata::delete(i - NF) }
+}
+
+fn dl_cancel_all() {
+    soundfont::cancel_all();
+    getdata::back();
+}
+
+/// Carry out `Action::Download(i)`: the licence notice was accepted.
+pub fn dl_start(i: usize) {
+    if i < NF { soundfont::start(i) } else { getdata::start(i - NF) }
+}
+
+/// Downloads row of an original game (`getdata::GAMES[g]`).
+fn game_info(g: usize, st: &Status) -> FontInfo {
+    let game = &getdata::GAMES[g];
+    let size = getdata::size_text(g);
+    let (mut sub, mut warn) = (format!("{size} from the Internet Archive ({}).", game.page.trim_start_matches("https://archive.org/details/")), false);
+    let mut bar = None;
+    let status = match st {
+        Status::Absent => "not installed".to_string(),
+        Status::Confirm => {
+            (sub, warn) = (format!("{} Your own copy of the game: the rights are not cleared by this app.", getdata::LICENCE), true);
+            "licence notice".into()
+        }
+        Status::Busy { done, total, .. } if *total > 0 => {
+            bar = Some((*done as f32 / *total as f32).clamp(0.0, 1.0));
+            format!("{} / {} KB  {}%", done / 1000, total / 1000, (done * 100 + total / 2) / total)
+        }
+        Status::Busy { phase, .. } => {
+            bar = Some(1.0);
+            format!("{phase}...")
+        }
+        Status::Installed => {
+            if !crate::source_found(game.id) {
+                (sub, warn) = ("Downloaded. Restart the game to use it.".into(), true);
+            }
+            "installed".into()
+        }
+        Status::ConfirmDelete => {
+            let (what, dir) = (if g == getdata::PC { "the game's .DAT files and PRINCE.EXE" } else { "the disk image" }, getdata::dest(g));
+            (sub, warn) = (format!("Deletes {what} in {}.", dir.display()), true);
+            "Delete?".into()
+        }
+        Status::Failed(e) => {
+            (sub, warn) = (e.clone(), true);
+            "failed".into()
+        }
+    };
+    FontInfo { title: game.name.to_string(), sub, warn, status, bar, btns: font_buttons(st) }
+}
+
 pub fn font_info(i: usize, s: &Settings, st: &Status) -> FontInfo {
+    if i >= NF {
+        return game_info(i - NF, st);
+    }
     let f = &soundfont::FONTS[i];
     // the font chosen in the settings is gone: the sound set falls back to AdLib at once, the setting stays
     let selected = s.sound == "soundfont" && s.soundfont == f.id;
@@ -401,7 +479,7 @@ pub struct Menu {
 }
 
 fn confirming_any() -> bool {
-    (0..soundfont::FONTS.len()).any(|i| matches!(soundfont::status(i), Status::Confirm | Status::ConfirmDelete))
+    (0..DL_ROWS).any(|i| matches!(dl_status(i), Status::Confirm | Status::ConfirmDelete))
 }
 
 impl Menu {
@@ -426,7 +504,7 @@ impl Menu {
             (Page::Main, Ctx::Title) => items(&[Start, Load, Settings, Controls, Hof, Quit, Version]).into_iter().filter(|&r| r != Row::Item(Load) || self.has_save).collect(),
             (Page::Main, Ctx::Pause) => items(&[Resume, Restart, Save, Settings, Controls, QuitTitle, Quit, Version]).into_iter().filter(|&r| r != Row::Item(Save) || self.can_save).collect(),
             (Page::Settings, _) => {
-                let body: Vec<Row> = if self.tab == Tab::Downloads { (0..soundfont::FONTS.len()).map(Row::Font).collect() } else { (0..OPTS.len()).filter(|&i| OPTS[i].tab == self.tab).map(Row::Opt).collect() };
+                let body: Vec<Row> = if self.tab == Tab::Downloads { (0..DL_ROWS).map(Row::Font).collect() } else { (0..OPTS.len()).filter(|&i| OPTS[i].tab == self.tab).map(Row::Opt).collect() };
                 [Row::Tabs].into_iter().chain(body).chain([Row::Item(Back)]).collect()
             }
             (Page::Controls, _) => [Row::Tabs].into_iter().chain((0..OPTS.len()).filter(|&i| OPTS[i].tab == self.tab).map(Row::Opt)).chain(items(&[Back])).collect(),
@@ -560,20 +638,20 @@ impl Menu {
     }
 
     fn font_press(&mut self, i: usize) -> Option<Action> {
-        let b = font_buttons(&soundfont::status(i));
+        let b = font_buttons(&dl_status(i));
         let b = b[self.sub.min(b.len() - 1)];
         self.sub = 0;
         match b {
-            FontBtn::Download | FontBtn::Retry => soundfont::ask(i),
+            FontBtn::Download | FontBtn::Retry => dl_ask(i),
             FontBtn::Accept => return Some(Action::Download(i)),
-            FontBtn::Decline | FontBtn::No => soundfont::cancel_all(),
-            FontBtn::Abort => soundfont::cancel(i),
+            FontBtn::Decline | FontBtn::No => dl_cancel_all(),
+            FontBtn::Abort => dl_cancel(i),
             FontBtn::Delete => {
-                soundfont::ask_delete(i);
+                dl_ask_delete(i);
                 self.sub = 1; // "No" is the default of a delete question
             }
             FontBtn::Yes => {
-                soundfont::delete(i);
+                dl_delete(i);
                 return Some(Action::Deleted(i));
             }
         }
@@ -621,7 +699,7 @@ impl Menu {
                 return Some(Action::Changed(i));
             }
             (Nav::Left | Nav::Right, Row::Font(i)) => {
-                let k = font_buttons(&soundfont::status(i)).len();
+                let k = font_buttons(&dl_status(i)).len();
                 self.sub = if n == Nav::Right { (self.sub + 1).min(k - 1) } else { self.sub.saturating_sub(1) };
             }
             (Nav::Left | Nav::Right, _) => {}
@@ -648,7 +726,7 @@ impl Menu {
                 }
             },
             (Nav::Enter, Row::Font(i)) => return self.font_press(i),
-            (Nav::Back, _) if self.page == Page::Settings && confirming_any() => soundfont::cancel_all(),
+            (Nav::Back, _) if self.page == Page::Settings && confirming_any() => dl_cancel_all(),
             (Nav::Back, _) | (Nav::Enter, Row::Item(Item::Back)) => {
                 if self.page == Page::Main {
                     return Some(Action::Close);
@@ -676,6 +754,9 @@ impl Menu {
 
 /// Message after a font was deleted.
 pub fn deleted_note(i: usize, s: &Settings) -> String {
+    if i >= NF {
+        return format!("{} deleted.", getdata::GAMES[i - NF].name);
+    }
     let f = &soundfont::FONTS[i];
     if s.sound == "soundfont" && s.soundfont == f.id {
         format!("{} deleted. Music uses AdLib now (the setting stays).", f.name)
@@ -826,7 +907,41 @@ mod tests {
         m.page = Page::Settings;
         assert_eq!(n + pads, OPTS.len());
         m.tab = Tab::Downloads;
-        assert_eq!(m.rows(), [Row::Tabs, Row::Font(0), Row::Font(1), Row::Item(Item::Back)]);
+        assert_eq!(m.rows(), [Row::Tabs, Row::Font(0), Row::Font(1), Row::Font(2), Row::Font(3), Row::Item(Item::Back)], "two SoundFonts, then the PC and Mac originals");
+    }
+
+    /// The original-game rows (after the SoundFonts) go through the same buttons: licence notice, download, cancel, delete.
+    #[test]
+    fn game_rows_use_the_download_buttons() {
+        let _g = soundfont::LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _h = getdata::LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mac = NF + getdata::MAC;
+        assert!(getdata::GAMES[getdata::MAC].name.contains("Macintosh") && getdata::GAMES[getdata::PC].name.contains("DOS"));
+        getdata::debug_set(getdata::MAC, Some(Status::Absent));
+        let mut s = Settings::default();
+        let mut m = settings_menu();
+        m.tab = Tab::Downloads;
+        m.sel = m.rows().iter().position(|&r| r == Row::Font(mac)).unwrap();
+        assert_eq!(m.nav(Nav::Enter, &mut s), None);
+        assert_eq!(dl_status(mac), Status::Confirm, "first Enter shows the licence sentence");
+        let fi = font_info(mac, &s, &dl_status(mac));
+        assert!(fi.warn && fi.sub.contains("comply with the licenses") && fi.btns == [FontBtn::Accept, FontBtn::Decline]);
+        assert_eq!(m.nav(Nav::Enter, &mut s), Some(Action::Download(mac)), "Accept starts it (flow.rs calls dl_start)");
+        getdata::debug_set(getdata::MAC, Some(Status::Busy { phase: "downloading", done: 3_145_728, total: 6_291_456 }));
+        let fi = font_info(mac, &s, &dl_status(mac));
+        assert_eq!((fi.bar, fi.btns), (Some(0.5), vec![FontBtn::Abort]));
+        assert!(fi.status.contains("50%"));
+        getdata::debug_set(getdata::MAC, Some(Status::Installed));
+        assert_eq!(font_info(mac, &s, &Status::Installed).status, "installed");
+        m.sub = 0;
+        m.nav(Nav::Enter, &mut s); // Delete asks first, "No" is the default
+        assert_eq!((dl_status(mac), m.sub), (Status::ConfirmDelete, 1));
+        let fi = font_info(mac, &s, &Status::ConfirmDelete);
+        assert!(fi.sub.contains("disk image") && fi.sub.contains("Original_data_mac"));
+        assert_eq!(deleted_note(mac, &s), "Original game (Macintosh) deleted.");
+        m.nav(Nav::Back, &mut s);
+        assert_ne!(dl_status(mac), Status::ConfirmDelete, "Esc keeps it");
+        getdata::debug_set(getdata::MAC, None);
     }
 
     #[test]

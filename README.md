@@ -29,13 +29,18 @@ https://github.com/user-attachments/assets/6804b91f-369a-495d-932b-7e2f2b945537
 2. **Add your own copy of the game.** This is a remake of the engine, not a copy of the game: the original graphics, sounds and
    levels are copyrighted and are not included. Copy the files of your own DOS copy of *Prince of Persia* (`LEVELS.DAT`,
    `PRINCE.EXE`, `KID.DAT`, `GUARD*.DAT`, `PRINCE.DAT`, `TITLE.DAT`, the sound `.DAT` files and the rest) into a folder named
-   `Original_data` next to `PrinceOfPersia.exe`.
+   `Original_data` next to `PrinceOfPersia.exe`. The disk image of your own Macintosh copy works as well (put it into a
+   folder named `Original_data_mac`; see [docs/mac.md](docs/mac.md)).
 3. **Start `PrinceOfPersia.exe`** and press Enter, Space or Esc (or B or Start on a controller).
 
-**No copy at hand?** If the game files are missing, the window on the first start offers to download them from the Internet
-Archive ([PERSIA_VGA](https://archive.org/details/PERSIA_VGA)) instead. Press D, confirm the licence sentence with Enter, and the
-game unpacks the files into `Original_data` and starts by itself. Please check the rights situation for your country first. The
-download and the updates use Windows' built-in `curl` and `tar`, so they need Windows 10 or 11 and an internet connection.
+**No copy at hand?** If neither a DOS nor a Macintosh copy is found, the window on the first start offers to download one
+from the Internet Archive: press **D** for the PC (DOS) version ([PERSIA_VGA](https://archive.org/details/PERSIA_VGA), 353 KB)
+or **M** for the Macintosh version ([PrinceOfPersia_img](https://archive.org/details/PrinceOfPersia_img), 6.3 MB disk
+image), confirm the licence sentence with Enter, and the game saves the files into `Original_data` or `Original_data_mac` and
+starts by itself. Please check the rights situation for your country first: the files are user uploads, this project does not
+clear any rights. The same two downloads (and their removal) are in **Settings > Downloads**. If you have both copies, a window
+asks once which to use (changeable in Settings > Graphics > Original data). The download and the updates use Windows' built-in
+`curl` and `tar`, so they need Windows 10 or 11 and an internet connection.
 
 ## Controls
 
@@ -56,8 +61,8 @@ Controllers work too (Modern layout: A jump, B crouch, X action / strike, Y parr
 
 Press Esc and open **Settings**: sliders, checkboxes and drop-down lists for video, audio and graphics, usable with mouse,
 keyboard or controller. Every change applies immediately. The **Downloads** tab fetches the optional
-SoundFonts (MuseScore_General or FluidR3_GM, both MIT licensed) with a progress bar; you can cancel a download or delete a
-font at any time. Please respect the licences of the sources you download from. The row **Atmosphere (enhanced)** switches the
+SoundFonts (MuseScore_General or FluidR3_GM, both MIT licensed) and, if you have no copy yet, the original game (PC, DOS or
+Macintosh; a restart applies it) with a progress bar; you can cancel a download or delete it at any time. Please respect the licences of the sources you download from. The row **Atmosphere (enhanced)** switches the
 extras of the enhanced look (mood, dust, moss, mirror, traces) on and off if you want it plainer or faster.
 
 ## Updates

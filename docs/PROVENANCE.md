@@ -41,7 +41,11 @@ converter knows only formats and offsets (where a table sits in the Mac globals)
 Copy the files of your own DOS installation into a folder named `Original_data` next to the exe (or in the current
 folder), or point `POP_DATA` or `"data_path"` in `settings.json` at the folder. Required: `LEVELS.DAT`, `PRINCE.EXE`,
 `KID.DAT`; the guard, title and sound files are needed for the full game. Without the data the app shows a message
-listing the folders it searched instead of starting, and offers to download the files from the Internet Archive
-(<https://archive.org/details/PERSIA_VGA>) into `Original_data` next to the exe. That only happens after the user confirms the
-licence sentence, and the app fetches nothing else. The code requires `LEVELS.DAT`, `PRINCE.EXE`, `KID.DAT`, `PRINCE.DAT`,
+listing the folders it searched instead of starting, and offers to download a copy from the Internet Archive: the DOS version
+(<https://archive.org/details/PERSIA_VGA>, `PERSIA.zip`) into `Original_data`, or the Macintosh version
+(<https://archive.org/details/PrinceOfPersia_img>, the raw disk image `PrinceOfPersia.img`, 6,291,456 bytes, SHA-1
+`c4c43663409d8db8e96fc51358016150f23cc439` as the item's metadata lists it) into `Original_data_mac`, both next to the exe;
+Settings > Downloads offers the same. Both items are user uploads: this project neither hosts nor licenses them, and the user
+carries the responsibility ("User confirms that they will comply with the licenses in accordance with the laws of their
+country."). That only happens after the user confirms the licence sentence, and the app fetches nothing else. The code requires `LEVELS.DAT`, `PRINCE.EXE`, `KID.DAT`, `PRINCE.DAT`,
 `GUARD.DAT`, `GUARD1.DAT`, `GUARD2.DAT`, `FAT.DAT`, `SKEL.DAT`, `VIZIER.DAT` and `SHADOW.DAT` (`REQUIRED` in `main.rs`).

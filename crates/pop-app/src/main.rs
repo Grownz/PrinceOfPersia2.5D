@@ -202,7 +202,7 @@ fn main() {
             })
             .collect();
         let msg = format!(
-            "Game data not found. This remake needs your own copy of Prince of Persia (DOS): a folder with {}.\nPut it in a folder named Original_data next to the exe, set POP_DATA, or set \"data_path\" in {}.\nSearched:\n{}",
+            "Game data not found. This remake needs your own copy of Prince of Persia: the DOS files (a folder with {}) or the Macintosh disk image.\nPut them in a folder named Original_data (DOS) or Original_data_mac (Macintosh) next to the exe, set POP_DATA / POP_MAC_IMG, or set \"data_path\" in {}.\nSearched:\n{}",
             REQUIRED.join(", "), Settings::path().display(), tried.join("\n")
         );
         report(&msg);
@@ -321,6 +321,15 @@ fn missing_data(msg: String) {
         .add_systems(Startup, |mut cmds: Commands| {
             cmds.spawn(Camera2d);
             cmds.spawn((Text::new(""), TextFont::from_font_size(18.0), Node { margin: UiRect::all(Val::Px(24.0)), ..default() }));
+            // screenshot hook: POP_DATA_FAKE = confirm_pc | confirm_mac | busy_mac | failed shows that state without a download
+            use crate::soundfont::Status;
+            match std::env::var("POP_DATA_FAKE").as_deref() {
+                Ok("confirm_pc") => getdata::debug_set(getdata::PC, Some(Status::Confirm)),
+                Ok("confirm_mac") => getdata::debug_set(getdata::MAC, Some(Status::Confirm)),
+                Ok("busy_mac") => getdata::debug_set(getdata::MAC, Some(Status::Busy { phase: "downloading", done: 2_700_000, total: getdata::GAMES[getdata::MAC].bytes })),
+                Ok("failed") => getdata::debug_set(getdata::PC, Some(Status::Failed("download failed (network?)".into()))),
+                _ => {}
+            }
         })
         .add_systems(Update, (data_ui, screenshot_and_quit))
         .run();
@@ -368,47 +377,46 @@ fn choose_ui(k: Res<ButtonInput<KeyCode>>, mut set: ResMut<Settings>, mut exit: 
     exit.write(AppExit::Success);
 }
 
-/// The missing-data window: D asks, Enter confirms the licence sentence and downloads, Esc goes back / cancels / quits.
-/// When the files are in place the app starts itself again.
+/// The missing-data window: D (PC, DOS) or M (Macintosh) asks, Enter confirms the licence sentence and downloads, Esc goes
+/// back / cancels / quits. When the files are in place the app starts itself again (it then finds them like any copy).
 fn data_ui(k: Res<ButtonInput<KeyCode>>, msg: Res<DataMsg>, mut text: Single<&mut Text>, mut exit: MessageWriter<AppExit>) {
-    use getdata::Status;
-    let st = getdata::status();
+    use getdata::{GAMES, MAC, PC};
+    use soundfont::Status;
+    let cur = (0..GAMES.len()).map(|i| (i, getdata::status(i))).find(|(_, s)| matches!(s, Status::Confirm | Status::Busy { .. }));
     if k.just_pressed(KeyCode::Escape) {
-        match st {
-            Status::Confirm => getdata::back(),
-            Status::Busy { .. } => getdata::cancel(),
-            _ => {
+        match cur {
+            Some((_, Status::Confirm)) => getdata::back(),
+            Some((i, _)) => getdata::cancel(i),
+            None => {
                 exit.write(AppExit::Success);
             }
         }
     }
-    if k.just_pressed(KeyCode::KeyD) {
-        getdata::ask();
+    // one source at a time: its question or download has to end first
+    for (key, i) in [(KeyCode::KeyD, PC), (KeyCode::KeyM, MAC)] {
+        if k.just_pressed(key) && cur.is_none() {
+            getdata::ask(i);
+        }
     }
-    if k.just_pressed(KeyCode::Enter) {
-        getdata::start(flow::exe_dir().join("Original_data"));
+    if let (true, Some((i, _))) = (k.just_pressed(KeyCode::Enter), &cur) {
+        getdata::start(*i);
     }
-    if st == Status::Done {
+    if getdata::finished() {
         if let Ok(exe) = std::env::current_exe() {
             let _ = std::process::Command::new(exe).spawn();
         }
         exit.write(AppExit::Success);
     }
-    text.0 = match st {
-        Status::Idle | Status::Done => format!("{}
-
-Press D to download the game files from the Internet Archive ({}), Esc to quit.", msg.0, getdata::PAGE),
-        Status::Confirm => format!("{}
-
-Enter = confirm and download, Esc = back.", getdata::LICENCE),
-        Status::Busy { phase, done } => format!("{phase}... {} KB
-
-Esc = cancel.", done / 1000),
-        Status::Failed(e) => format!("Download failed: {e}
-
-{}
-
-Press D to try again, Esc to quit.", msg.0),
+    let failed = (0..GAMES.len()).find_map(|i| match getdata::status(i) {
+        Status::Failed(e) => Some(e),
+        _ => None,
+    });
+    let ask = format!("Press D to download the PC (DOS) version ({}) or M to download the Macintosh version ({}) from the Internet Archive, Esc to quit.", getdata::size_text(PC), getdata::size_text(MAC));
+    text.0 = match (cur, failed) {
+        (Some((i, Status::Confirm)), _) => format!("{}\n\nEnter = confirm and download the {} ({}) from {}, Esc = back.", getdata::LICENCE, getdata::short_name(i), getdata::size_text(i), GAMES[i].page),
+        (Some((i, Status::Busy { phase, done, total })), _) => format!("{} {phase}... {} KB{}\n\nEsc = cancel.", getdata::short_name(i), done / 1000, if total > 0 { format!(" of {}", total / 1000) } else { String::new() }),
+        (_, Some(e)) => format!("Download failed: {e}\n\n{}\n\nPress D (PC) or M (Macintosh) to try again, Esc to quit.", msg.0),
+        _ => format!("{}\n\n{ask}", msg.0),
     };
 }
 
