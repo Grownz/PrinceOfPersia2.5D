@@ -265,8 +265,11 @@ fn posed_model(im: &image::Image, pal: &[[u8; 3]], mirrored: bool, hang: Hang) -
 /// Blood on a sword picture (cinematic fights): level 1 puts flecks on the grey blade pixels, level 2 covers the blade. Two reds
 /// are appended to the palette; the golden hilt stays.
 fn bloody(im: &mut image::Image, pal: &mut Vec<[u8; 3]>, level: u8) {
-    let Ok(base) = u8::try_from(pal.len()) else { return };
-    pal.extend([[150, 12, 16], [96, 6, 10]]);
+    // two blood colours after the palette; a full 256-entry Mac palette reuses its unused entries 253 / 254
+    let base = if pal.len() <= 254 { pal.len() } else { 253 };
+    pal.resize(pal.len().max(base + 2), [0; 3]);
+    (pal[base], pal[base + 1]) = ([150, 12, 16], [96, 6, 10]);
+    let base = base as u8;
     let w = im.width as usize;
     for (i, p) in im.pixels.iter_mut().enumerate() {
         let Some(c) = pal.get(*p as usize) else { continue };

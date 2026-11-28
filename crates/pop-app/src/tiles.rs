@@ -294,6 +294,37 @@ pub fn palace_wall<'a>(room: usize, row: usize, col: usize, pat: &[[[u8; 11]; 4]
     px
 }
 
+/// Mac data (one 256-entry palette for all art): the colours of the palace wall pattern (`palace_wall`: palette 360 indices
+/// 1..4 and 6..9, `MONO`) taken from the Mac's own palace wall block (VPALACE 361, six sandstone tones) and speckle strips,
+/// darkest to lightest alternating between the two course sets. None for the DOS palettes (16 entries).
+pub fn mac_wall_palette(p360: &[[u8; 3]], wall: Option<&image::Image>, strips: &HashMap<u16, image::Image>) -> Option<Vec<[u8; 3]>> {
+    if p360.len() <= 16 {
+        return None;
+    }
+    let by_count = |ims: &mut dyn Iterator<Item = &image::Image>| {
+        let mut h: HashMap<u8, usize> = HashMap::new();
+        for p in ims.flat_map(|im| im.pixels.iter()).filter(|&&p| p != 0) {
+            *h.entry(*p).or_default() += 1;
+        }
+        let mut v: Vec<(u8, usize)> = h.into_iter().collect();
+        v.sort_by_key(|&(p, n)| (std::cmp::Reverse(n), p));
+        let total: usize = v.iter().map(|x| x.1).sum();
+        // tones of at least 5 % (drops the odd shading pixel)
+        v.into_iter().filter(|x| x.1 * 20 >= total).map(|(p, _)| p360.get(p as usize).copied().unwrap_or_default()).collect::<Vec<_>>()
+    };
+    let mut tones: Vec<[u8; 3]> = by_count(&mut wall.into_iter()).into_iter().take(8).collect();
+    tones.sort_by_key(|c| c.iter().map(|&v| v as u32).sum::<u32>());
+    if tones.is_empty() {
+        return None;
+    }
+    let mut pal = vec![[0u8; 3]; MONO as usize + 1];
+    for (i, k) in [1usize, 6, 2, 7, 3, 8, 4, 9].into_iter().enumerate() {
+        pal[k] = tones[i * tones.len() / 8];
+    }
+    pal[MONO as usize] = by_count(&mut strips.values()).first().copied().unwrap_or(pal[1]);
+    Some(pal)
+}
+
 /// Record values (+0 base, +3 right piece, +8 front lip) of the floor of a tile type; None = no textured floor.
 fn floor_record(kind: Tile) -> Option<[u8; 3]> {
     use Tile::*;
@@ -544,7 +575,7 @@ impl TileSet {
         } else {
             // the speckle strips are a dark tan on the original's screen (192, 152, 80 in 21 palace rooms measured against the
             // DOSBox pictures, docs/level_render_check.md), not palette 200's colour 6 (light cream); 6-bit 48 / 38 / 20 scaled
-            let mono = [p360.clone(), vec![[194, 154, 81]]].concat();
+            let mono = mac_wall_palette(&p360, decoded.get(&361), &strips).unwrap_or_else(|| [p360.clone(), vec![[194, 154, 81]]].concat());
             let (w, h) = PALACE_WALL;
             let pats: Vec<_> = (0..=24).map(palace_pattern).collect();
             for room in 0..=24usize {
@@ -876,6 +907,20 @@ mod tests {
         assert_eq!(at(0, 62), MONO);
         // without strips only the rectangles
         assert!(palace_wall(7, 1, 4, &pat, |_| None).iter().all(|&p| p != MONO));
+    }
+
+    #[test]
+    fn mac_palace_wall_colours_come_from_the_wall_block() {
+        let none = HashMap::new();
+        assert!(mac_wall_palette(&[[1; 3]; 16], None, &none).is_none(), "DOS palettes keep their own wall colours");
+        let p: Vec<[u8; 3]> = (0..=255u8).map(|i| [i; 3]).collect();
+        // a wall block of tones 90 (most), 80, 70, 60, 50, 40 and one pixel of 30 (under 5 %, dropped); a strip of 20
+        let px: Vec<u8> = [(90, 7), (80, 6), (70, 5), (60, 4), (50, 3), (40, 2), (30, 1)].iter().flat_map(|&(v, n)| std::iter::repeat_n(v, n)).collect();
+        let wall = image::Image { width: px.len(), height: 1, bpp: 8, pixels: px };
+        let strips = HashMap::from([(363, image::Image { width: 1, height: 1, bpp: 8, pixels: vec![20] })]);
+        let pal = mac_wall_palette(&p, Some(&wall), &strips).unwrap();
+        assert_eq!([pal[1], pal[6], pal[2], pal[7], pal[3], pal[8], pal[4], pal[9]].map(|c| c[0]), [40, 40, 50, 60, 70, 70, 80, 90]);
+        assert_eq!(pal[MONO as usize], [20; 3]);
     }
 
     #[test]
