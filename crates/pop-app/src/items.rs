@@ -529,7 +529,7 @@ mod tests {
     use super::*;
 
     fn img(w: usize, h: usize, px: &[u8]) -> image::Image {
-        image::Image { width: w, height: h, bpp: 4, pixels: px.to_vec() }
+        image::Image { width: w, height: h, bpp: 4, pixels: px.to_vec(), scale: 1 }
     }
 
     /// Gate rise per modifier (closed 0 -> 1 px, open 188 and 238 / 255 -> 48 px) and the sprite: slices stacked on the tips,
@@ -777,7 +777,7 @@ mod tests {
         px[5 * 7..].copy_from_slice(&[7, 7, 7, 7, 7, 7, 7]);
         px[3 * 7] = 8; // stray pixel, its own run
         px[3 * 7 + 1] = 0;
-        let (h, cut, axis, dropped) = column_sprite(&image::Image { width: 7, height: 6, bpp: 4, pixels: px.clone() });
+        let (h, cut, axis, dropped) = column_sprite(&image::Image { width: 7, height: 6, bpp: 4, pixels: px.clone(), scale: 1 });
         assert_eq!((h, axis), (5, 3.5), "floor row cut, axis = shaft centre");
         assert_eq!(dropped, 1);
         assert_eq!(cut[3 * 7], 0);
@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(b.front(), vec![5; 6]);
         // right side seen from the right, front to back: side colours 3, 4 then the corner
         assert_eq!((0..3).rev().map(|z| b.get(2, 0, z)).collect::<Vec<_>>(), [5, 3, 4]);
-        assert_eq!(block_split(&image::Image { width: 5, height: 2, bpp: 4, pixels: vec![5, 5, 5, 3, 4, 5, 5, 5, 3, 3] }), 3);
+        assert_eq!(block_split(&image::Image { width: 5, height: 2, bpp: 4, pixels: vec![5, 5, 5, 3, 4, 5, 5, 5, 3, 3], scale: 1 }), 3);
     }
 
     /// Every column image of both sets: front projection = the (prepared) original image, few pixels dropped; prints the

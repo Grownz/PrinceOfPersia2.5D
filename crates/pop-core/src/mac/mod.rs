@@ -209,19 +209,22 @@ impl Mac {
             }
             for (i, s) in blocks.get(&block).into_iter().flatten().enumerate() {
                 let Some(s) = s else { continue };
-                let mut h = halve(s);
+                let (mut h, mut full) = (halve(s), s.px.clone());
                 if block == 150 {
-                    // flames, gleam, potions and sparkles stand on black, which the Mac blits as see-through (OR mode, INFERRED)
-                    h.px.iter_mut().filter(|p| p.is_some_and(|v| clut.get(v as usize) == Some(&[0, 0, 0]))).for_each(|p| *p = None);
+                    // flames, gleam, potions and sparkles stand on black, which the Mac blits as see-through (OR mode, INFERRED);
+                    // after the halving, so the DOS-size image stays as it was
+                    for px in [&mut h.px, &mut full] {
+                        px.iter_mut().filter(|p| p.is_some_and(|v| clut.get(v as usize) == Some(&[0, 0, 0]))).for_each(|p| *p = None);
+                    }
                 }
-                let img = image8(&h);
+                let img = image8(&h, Some(&shapes::Shape { px: full, ..*s }));
                 for &b in bases {
                     f.entry(b + i as u16).or_insert_with(|| img.clone());
                 }
             }
         }
         // the palace's wall blocks, and the guard palettes (dungeon / palace) and colours
-        let pb: Vec<_> = blocks.get(&2360).into_iter().flatten().enumerate().filter_map(|(i, s)| Some((360 + i as u16, image8(&halve(s.as_ref()?))))).collect();
+        let pb: Vec<_> = blocks.get(&2360).into_iter().flatten().enumerate().filter_map(|(i, s)| { let s = s.as_ref()?; Some((360 + i as u16, image8(&halve(s), Some(s)))) }).collect();
         let vp = files.entry("VPALACE.DAT").or_default();
         vp.insert(360, pal.clone());
         vp.extend(pb);
@@ -351,17 +354,25 @@ pub fn halve(s: &shapes::Shape) -> shapes::Shape {
 }
 
 /// DOS image resource with 8 bits per pixel, uncompressed (flags 0x7000: bpp - 1 = 7, compression 0). Transparent = 0; a Mac
-/// pixel of index 0 (white) is moved to `WHITE`, a copy of entry 0 appended to the palette (`palette8`).
-pub fn image8(s: &shapes::Shape) -> Vec<u8> {
+/// pixel of index 0 (white) is moved to `WHITE`, a copy of entry 0 appended to the palette (`palette8`). With `full` (the shape
+/// at the Mac's own 2x size) flags bit 7 (`image::NATIVE`) is set and its u16 height, u16 width and pixels follow
+/// (`image::decode_native`).
+pub fn image8(s: &shapes::Shape, full: Option<&shapes::Shape>) -> Vec<u8> {
     let mut r = Vec::with_capacity(6 + s.w * s.h);
-    r.extend((s.h as u16).to_le_bytes());
-    r.extend((s.w as u16).to_le_bytes());
-    r.extend(0x7000u16.to_le_bytes());
-    r.extend(s.px.iter().map(|p| match p {
+    let px = |r: &mut Vec<u8>, s: &shapes::Shape| r.extend(s.px.iter().map(|p| match p {
         None => 0,
         Some(0) => WHITE,
         Some(v) => *v,
     }));
+    r.extend((s.h as u16).to_le_bytes());
+    r.extend((s.w as u16).to_le_bytes());
+    r.extend((0x7000u16 | if full.is_some() { crate::image::NATIVE as u16 } else { 0 }).to_le_bytes());
+    px(&mut r, s);
+    if let Some(f) = full {
+        r.extend((f.h as u16).to_le_bytes());
+        r.extend((f.w as u16).to_le_bytes());
+        px(&mut r, f);
+    }
     r
 }
 

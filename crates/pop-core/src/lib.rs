@@ -120,6 +120,8 @@ mod tests {
                 if (1..=400).contains(&h) && (1..=400).contains(&wd) && matches!(fl >> 12, 0 | 0xb) && (fl >> 8) & 15 <= 4 {
                     let im = super::image::decode(r).unwrap_or_else(|| panic!("{name} resource {id} failed"));
                     assert_eq!(im.pixels.len(), wd * h);
+                    // the Mac source's 2x marker must never be set in a DOS image (image::decode_native)
+                    assert_eq!(fl & super::image::NATIVE, 0, "{name} resource {id} has flags bit 7");
                     n += 1;
                 }
             }

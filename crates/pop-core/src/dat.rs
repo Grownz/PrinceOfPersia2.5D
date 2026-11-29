@@ -27,10 +27,21 @@ impl Dat {
     pub fn from_bytes(data: Vec<u8>) -> io::Result<Self> {
         let idx = u32le(&data, 0)? as usize;
         let count = u16le(&data, idx)? as usize;
-        let mut index = BTreeMap::new();
+        let mut entries = Vec::with_capacity(count);
         for i in 0..count {
             let e = idx + 2 + i * 8;
-            let (id, off, size) = (u16le(&data, e)?, u32le(&data, e + 2)? as usize, u16le(&data, e + 6)? as usize);
+            entries.push((u16le(&data, e)?, u32le(&data, e + 2)? as usize, u16le(&data, e + 6)? as usize));
+        }
+        let mut ends: Vec<usize> = entries.iter().map(|e| e.1).chain([idx]).collect();
+        ends.sort_unstable();
+        let mut index = BTreeMap::new();
+        for (id, off, mut size) in entries {
+            // a payload over 64 KiB (the Mac source's 2x art, `mac::image8`) keeps only its low 16 bits in the size field: the gap
+            // to the next resource (or the index) gives the rest when it is larger by whole multiples of 65536
+            let gap = ends.iter().find(|&&o| o > off).map_or(0, |&o| o - off - 1);
+            if gap > size && (gap - size) % 65536 == 0 {
+                size = gap;
+            }
             // the size field counts the payload only; a 1-byte checksum precedes it
             if off + 1 + size > data.len() {
                 return Err(bad());

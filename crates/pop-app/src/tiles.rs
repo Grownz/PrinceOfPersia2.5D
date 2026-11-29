@@ -714,7 +714,7 @@ mod tests {
     use Tile::*;
 
     fn img(w: usize, h: usize, px: &[u8]) -> image::Image {
-        image::Image { width: w, height: h, bpp: 4, pixels: px.to_vec() }
+        image::Image { width: w, height: h, bpp: 4, pixels: px.to_vec(), scale: 1 }
     }
 
     /// Ids of section 3 (VDUNGEON) as present in the set.
@@ -916,8 +916,8 @@ mod tests {
         let p: Vec<[u8; 3]> = (0..=255u8).map(|i| [i; 3]).collect();
         // a wall block of tones 90 (most), 80, 70, 60, 50, 40 and one pixel of 30 (under 5 %, dropped); a strip of 20
         let px: Vec<u8> = [(90, 7), (80, 6), (70, 5), (60, 4), (50, 3), (40, 2), (30, 1)].iter().flat_map(|&(v, n)| std::iter::repeat_n(v, n)).collect();
-        let wall = image::Image { width: px.len(), height: 1, bpp: 8, pixels: px };
-        let strips = HashMap::from([(363, image::Image { width: 1, height: 1, bpp: 8, pixels: vec![20] })]);
+        let wall = image::Image { width: px.len(), height: 1, bpp: 8, pixels: px, scale: 1 };
+        let strips = HashMap::from([(363, image::Image { width: 1, height: 1, bpp: 8, pixels: vec![20], scale: 1 })]);
         let pal = mac_wall_palette(&p, Some(&wall), &strips).unwrap();
         assert_eq!([pal[1], pal[6], pal[2], pal[7], pal[3], pal[8], pal[4], pal[9]].map(|c| c[0]), [40, 40, 50, 60, 70, 70, 80, 90]);
         assert_eq!(pal[MONO as usize], [20; 3]);

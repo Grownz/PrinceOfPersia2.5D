@@ -776,7 +776,7 @@ mod tests {
     #[test]
     fn blood_flecks_then_covers_the_blade_but_not_the_hilt() {
         // 12 grey blade pixels (palette 1) and a gold hilt pixel (palette 2)
-        let img = |p: &[u8]| pop_core::image::Image { width: 13, height: 1, bpp: 8, pixels: p.to_vec() };
+        let img = |p: &[u8]| pop_core::image::Image { width: 13, height: 1, bpp: 8, pixels: p.to_vec(), scale: 1 };
         let src: Vec<u8> = [vec![1u8; 12], vec![2]].concat();
         let pal = vec![[0, 0, 0], [200, 200, 205], [220, 180, 40]];
         let red = |im: &pop_core::image::Image| im.pixels.iter().filter(|&&p| p >= 3).count();

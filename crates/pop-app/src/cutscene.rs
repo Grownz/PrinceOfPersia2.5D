@@ -338,7 +338,7 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
             // the right front column's piece (PV 952, 16 x 91, drawn at (240, 109) like the DOS foretable piece, over the picture's
             // column) in front of the actors on the front columns' plane, so the figures walk behind it
             if let Some(piece) = cut.pv.as_ref().and_then(|d| image::decode(d.get(952)?)) {
-                let mut canvas = image::Image { width: 320, height: 200, bpp: piece.bpp, pixels: vec![0; 320 * 200] };
+                let mut canvas = image::Image { width: 320, height: 200, bpp: piece.bpp, pixels: vec![0; 320 * 200], scale: 1 };
                 for y in 0..piece.height.min(200 - MAC_PIECE.1) {
                     let w = piece.width.min(320 - MAC_PIECE.0);
                     canvas.pixels[(MAC_PIECE.1 + y) * 320 + MAC_PIECE.0..][..w].copy_from_slice(&piece.pixels[y * piece.width..][..w]);
@@ -537,7 +537,7 @@ fn extend_carpet(im: &image::Image) -> image::Image {
             }
         }
     }
-    image::Image { width: nw, height: h, bpp: im.bpp, pixels: px }
+    image::Image { width: nw, height: h, bpp: im.bpp, pixels: px, scale: 1 }
 }
 
 /// Material of an original image: colour 0 transparent, unlit like the level sprites.
@@ -896,7 +896,7 @@ mod tests {
                 pixels[y * w + x] = 1 + ((x + y) % 7) as u8;
             }
         }
-        let im = pop_core::image::Image { width: w, height: h, bpp: 4, pixels: pixels.clone() };
+        let im = pop_core::image::Image { width: w, height: h, bpp: 4, pixels: pixels.clone(), scale: 1 };
         let e = super::extend_carpet(&im);
         let ext = super::CARPET_EXT;
         assert_eq!((e.width, e.height), (w + ext, h));

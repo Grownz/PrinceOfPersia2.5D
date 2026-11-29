@@ -138,6 +138,19 @@ fn chamber_ids_exist_with_dos_sizes() {
     let pv = Dat::from_bytes(m.files()["PV.DAT"].clone()).unwrap();
     let size = |id: u16| crate::image::decode(pv.get(id).unwrap_or_else(|| panic!("PV {id}"))).map(|i| (i.width, i.height));
     assert_eq!(size(951), Some((320, 200)));
+    // the 2x art rides along (256 000 bytes: a resource over 64 KiB, see Dat::from_bytes); DOS sizes = ceil(native / 2)
+    let n = crate::image::decode_native(pv.get(951).unwrap()).unwrap();
+    assert_eq!((n.width, n.height, n.scale, n.dos_size()), (640, 400, 2, (320.0, 200.0)));
+    for (name, bytes) in m.files().iter().filter(|(n, _)| n.ends_with(".DAT") && !n.contains("SND") && !n.starts_with("LEVELS")) {
+        let d = Dat::from_bytes(bytes.clone()).unwrap();
+        for id in d.ids() {
+            let (Some(a), Some(b)) = (crate::image::decode(d.get(id).unwrap()), crate::image::decode_native(d.get(id).unwrap())) else { continue };
+            if a.pixels.is_empty() {
+                continue; // a palette resource
+            }
+            assert!(b.scale == 2 && a.width == b.width.div_ceil(2) && a.height == b.height.div_ceil(2), "{name} {id}");
+        }
+    }
     for id in 953..=962 {
         assert!(size(id).is_some(), "PV {id}");
     }
