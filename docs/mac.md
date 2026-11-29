@@ -105,9 +105,20 @@ in classic and enhanced mode, sprites and voxels. Guard colours: PRINCE.DAT reso
   one, not the Mac block's drawing.
 - Title: the Mac's picture (TITLE 51, 574 x 352) is only the picture; it is drawn centred at the top of frame 41, as the
   Mac shows it. The overlays (52..55) and story pages keep the DOS positions.
-- Princess chamber (cutscenes): the background (PV 951 from Chamber1) is the Mac picture, but the remake's 3D chamber cuts
-  its columns out of PV 951 at DOS pixel coordinates and draws the bed from PV 981, which the Mac does not have; with Mac
-  data the front columns, the bed and the carpet are missing and the torches are the palace wall torches.
+- Princess chamber (cutscenes, the title screen's set): the Mac's picture PV 951 (Chamber1, 640 x 400 halved) is a complete painted
+  room: bed with pillows and carpet, perspective floor, arcade, both front columns, the four thin columns, the far wall with its arched
+  windows, the left window and two empty brass wall lamps (cups with horns at x 79/85 and 291/297, rim on line 121). The DOS 951 is only
+  arcade + black wall + floor, and the remake builds the rest in 3D around DOS pixel coordinates (thin and front column cut-outs, dotted
+  band, black far wall, stars, bed PV 981, palace floor slabs, torch holder). With Mac data (`cutscene::mac()`, a mounted image) that is all
+  skipped and the set is a flat backdrop: 951 whole on the plane of the torches, mirrored sideways for wide views (so the bed repeats
+  mirrored at the far left of a very wide window). Kept: the actors (Mac art), the hourglass and sand (PV 953..962, from Mac block
+  Chamber2, which is index-aligned with DOS 950 + i; it was mapped to 960 before, which put the column piece in the sand stream's
+  place), the flames, embers, dust and `TorchLight`s at the painted cups (`MAC_TORCH_X`, `MAC_TORCH_BOTTOM`), and the right front
+  column piece PV 952 (16 x 91, fitted at (237, 109), in front of the actors, so figures walk behind that column). The left front
+  column and the bed stay behind the actors (the princess lies on the painted bed). Not done for a full 3D Mac chamber: cut the thin
+  and front columns out of the Mac picture (its palette indices differ from DOS, so the DOS index tests do not apply), make the bed and
+  carpet a floor mesh from the picture rows, add torch holders from the Mac wall-lamp art or the cup pixels, and light the backdrop
+  by the torches in enhanced mode (it is unlit: the actors are lit, the room is as painted).
 - Sword blood uses palette entries 253 / 254 of the Mac palette (unused); potion bubbles take the shape of the Mac
   sparkles (any opaque pixel).
 - Fork reading follows the three extents of the catalog record only (the extents overflow file is not read); enough for the

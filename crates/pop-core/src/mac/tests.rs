@@ -129,3 +129,34 @@ fn files_cover_what_the_app_opens() {
     assert_eq!(pal.len(), 256);
     assert!(im.pixels.iter().any(|&p| p != 0));
 }
+
+/// PV.DAT of the Mac: Chamber1 (block 950) and Chamber2 (block 960, index-aligned with DOS 950 + i) give the DOS ids the
+/// chamber code reads: the 320 x 200 background 951, the hourglass frames 953..959 and the sand streams 960..962.
+#[test]
+fn chamber_ids_exist_with_dos_sizes() {
+    let Some(m) = open_or_skip() else { return };
+    let pv = Dat::from_bytes(m.files()["PV.DAT"].clone()).unwrap();
+    let size = |id: u16| crate::image::decode(pv.get(id).unwrap_or_else(|| panic!("PV {id}"))).map(|i| (i.width, i.height));
+    assert_eq!(size(951), Some((320, 200)));
+    for id in 953..=962 {
+        assert!(size(id).is_some(), "PV {id}");
+    }
+    if let Some(dp) = dos("PV.DAT") {
+        for id in 953..=962u16 {
+            let (h, w) = crate::image::image_sizes(&dp, id, 1)[0];
+            let (mw, mh) = size(id).unwrap();
+            assert!((mw as i32 - w as i32).abs() <= 3 && (mh as i32 - h as i32).abs() <= 3, "PV {id}: Mac {mw}x{mh} vs DOS {w}x{h}");
+        }
+    }
+    // throwaway dump for looking at the pictures: POP_DUMP_DIR=<folder> (PPM, never inside the repository)
+    if let Some(dir) = std::env::var_os("POP_DUMP_DIR") {
+        let pal = crate::image::palette(pv.get(950).unwrap()).unwrap();
+        for id in (951..=980u16).filter(|&i| pv.get(i).is_some()) {
+            let im = crate::image::decode(pv.get(id).unwrap()).unwrap();
+            let mut out = format!("P6\n{} {}\n255\n", im.width, im.height).into_bytes();
+            out.extend(im.pixels.iter().flat_map(|&p| if p == 0 { [255, 0, 255] } else { pal[p as usize] }));
+            std::fs::write(std::path::Path::new(&dir).join(format!("pv{id}.ppm")), out).unwrap();
+            eprintln!("PV {id}: {}x{}", im.width, im.height);
+        }
+    }
+}
