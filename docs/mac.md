@@ -115,8 +115,23 @@ Who draws at 2x (`decode_native`; positions and sizes stay in DOS px, a 2x image
 - Princess chamber (`cutscene::mac_chamber`): the wall, arcade, pier and floor pieces and the voxel and flat columns cut from PV 951 at
   640 x 400 (rects in DOS px), and every cutscene sprite material (`cutscene::material`: actors, hourglass, sand, sprite flames).
 
-Still at the DOS size: the voxel figures (built from `decode`), the voxel objects and columns, the items (potions, floor sword,
-skeleton, bubbles, voxel flames: items.rs), the DOS chamber's bed (its carpet is completed in DOS pixels) and the minimap (a
+Voxels from the 2x pixels (`decode_native`): the figures (`kid::voxel_for`: kid, guards, shadow, swords), the potion bottles, bubbles,
+floor sword and torch flames (items.rs). `VoxelModel::character_k / from_image_k(.., k)` build the same body in voxels of 1/k DOS px
+(every profile length in DOS px - cap, soft clamp, region cap, recess, back cap - is multiplied by k), `mesh_k(.., k)` divides the
+positions by k and counts the rear darkening in DOS px, so the mesh is in DOS-px units and every transform, anchor, light position
+(`flame_at`, `bubble_at`: centroid / k) and `Model.w / h` (DOS size, rounded up) stays as for a 1x model; the ledge poses
+(`hang_of` rows, `hand_back_k`, `ramp_back_k`) count rows and voxels in 1/k px. The front projection is still exactly the 2x image
+(test `mac_voxel_figure_is_built_from_the_2x_art`, which prints the vertex counts: the prince's mesh (smooth normals) goes from
+6421 to 26087 vertices on average over 55 sampled images, about 4x; no frame-time change in enhanced mode, POP_BENCH 900 frames,
+level 1, voxel figures, 1280 x 720: 5.68..5.70 ms before, 5.67 after). The DOS art has scale 1 and takes the old path unchanged
+(`kf` = 1.0; a PC-data screenshot before / after differs by at most 2/255 per channel, the same dither noise as two runs of the
+old exe, which differ by up to 26).
+Anchors of odd-size 2x images: the 2x image starts at the DOS image's top-left (`mac::halve` rounds the size up), so an image of
+odd native height is half a DOS px short at the bottom. The figures and swords (flat and voxel) hang from the top of their DOS-size
+box (`kid::render`: centre y = anchor + logic height - height / 2, f32; before they stood on the bottom and sat half a px low);
+item models are lifted by `ceil(h / k) - h / k` (`items::hang_from_top`). The horizontal anchor was already the edge, mirrored or not.
+Still at the DOS size: the skeleton pile (it is composed with the 1x floor tiles), the voxel objects and columns (spikes, gate,
+chomper, torch holder, exit door, debris, columns), the DOS chamber's bed (its carpet is completed in DOS pixels) and the minimap (a
 half-size thumbnail of the room: 2x art would only change its box filter, not add detail). Measured on level 1 / 4 in enhanced
 mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms before, 5.71..5.74 / 7.09..7.11 ms after. 
 Guard colours: the Mac copies clut 3000 + c for the level's guard-colour byte c (0..7, no subtraction; cluts 3000..3007 are preloaded;
@@ -126,8 +141,8 @@ default palette. Colour 0 for the fat guard and Jaffar is not traced. Test `guar
 
 ## Limits of the prototype
 
-- The voxel figures, objects, items and the minimap use the halved art (see "Graphics"). A voxel figure from the 2x art would
-  have four times the voxels.
+- The voxel objects and columns, the skeleton pile and the minimap use the halved art (see "Graphics"). The voxel figures, potions,
+  floor sword and flames use the 2x art with four times the voxels.
 - The Mac art is redrawn, not traced: offsets and sizes differ from DOS by a pixel or two; the DOS draw positions (frame
   table, tile layout code) are used as they are, so some tiles and sprites sit slightly off.
 - Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: with

@@ -430,14 +430,31 @@ fn centroid(w: usize, h: usize, px: &[u8]) -> [f32; 2] {
     [set.iter().map(|&i| (i % w) as f32 + 0.5).sum::<f32>() / n, h as f32 - set.iter().map(|&i| (i / w) as f32 + 0.5).sum::<f32>() / n]
 }
 
-fn model(meshes: &mut Assets<Mesh>, w: usize, h: usize, px: &[u8], pal: &[[u8; 3]]) -> Model {
+/// Model of a `k`x image (w x h native px): voxels 1/k px, the mesh in DOS px and hung from the top of its DOS-size box
+/// (`mac::halve` rounds the size up, an odd native height is half a DOS px short at the bottom).
+fn model(meshes: &mut Assets<Mesh>, w: usize, h: usize, px: &[u8], pal: &[[u8; 3]], k: usize) -> Model {
     let rgb = |p: u8| pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
-    let m = VoxelModel::from_image(w, h, px, false, rgb);
-    let mesh = meshes.add(m.mesh(|p| {
-        let [r, g, b] = rgb(p);
-        Color::srgb_u8(r, g, b).to_linear().to_f32_array()
-    }));
-    Model { mesh, w, h }
+    let m = VoxelModel::from_image_k(w, h, px, false, rgb, k);
+    let mesh = m.mesh_k(
+        |p| {
+            let [r, g, b] = rgb(p);
+            Color::srgb_u8(r, g, b).to_linear().to_f32_array()
+        },
+        false,
+        k,
+    );
+    Model { mesh: meshes.add(hang_from_top(mesh, h, k)), w: w.div_ceil(k), h: h.div_ceil(k) }
+}
+
+/// Lifts a mesh of `h` native px (1/k DOS px each) to the top of its DOS-size box (h.div_ceil(k) px).
+fn hang_from_top(mesh: Mesh, h: usize, k: usize) -> Mesh {
+    mesh.translated_by(Vec3::new(0.0, h.div_ceil(k) as f32 - h as f32 / k as f32, 0.0))
+}
+
+/// `centroid` in DOS px of the model's box (see `hang_from_top`).
+fn centroid_dos(im: &image::Image) -> [f32; 2] {
+    let (k, c) = (im.scale as f32, centroid(im.width, im.height, &im.pixels));
+    [c[0] / k, c[1] / k + im.height.div_ceil(im.scale) as f32 - im.height as f32 / k]
 }
 
 impl Items {
@@ -451,21 +468,22 @@ impl Items {
             let pal = image::palette(dat.get(200)?)?;
             let (s0, s1, f0, f1) = (img(1230)?, img(1231)?, img(241)?, img(242)?);
             let (w, h, px) = bone_sprite([&s0, &s1], [&f0, &f1]);
-            (w > 0).then(|| model(meshes, w, h, &px, &pal))
+            (w > 0).then(|| model(meshes, w, h, &px, &pal, 1))
         });
         let prince = Dat::open(format!("{dir}/PRINCE.DAT")).ok();
-        let pimg = |id| prince.as_ref().and_then(|d| d.get(id)).and_then(image::decode);
+        // the Mac art at its own 2x (finer voxels); the DOS images come back as scale 1
+        let pimg = |id| prince.as_ref().and_then(|d| d.get(id)).and_then(image::decode_native);
         let pal = prince.as_ref().and_then(|d| d.get(150)).and_then(image::palette).unwrap_or_default();
         // kind 1 small, kind 2 big
         let ims = [false, true].map(|palace| [1, 2].map(|k| pimg(bottle_image(k, palace))));
-        let bottles = (!pal.is_empty() && ims.iter().flatten().all(Option::is_some)).then(|| ims.map(|set| set.map(|i| { let i = i.unwrap(); model(meshes, i.width, i.height, &i.pixels, &pal) })));
+        let bottles = (!pal.is_empty() && ims.iter().flatten().all(Option::is_some)).then(|| ims.map(|set| set.map(|i| { let i = i.unwrap(); model(meshes, i.width, i.height, &i.pixels, &pal, i.scale) })));
         // 1-bit frames: every set pixel is index 1, coloured by the material
         let bubble_imgs: Vec<_> = (166..=172).filter_map(pimg).collect();
-        let bubble_at: Vec<[f32; 2]> = bubble_imgs.iter().map(|i| centroid(i.width, i.height, &i.pixels)).collect();
+        let bubble_at: Vec<[f32; 2]> = bubble_imgs.iter().map(centroid_dos).collect();
         // (the Mac's sparkles are 8-bit colour images: their shape counts, as with the DOS bits)
-        let bubbles: Vec<Model> = bubble_imgs.iter().map(|i| model(meshes, i.width, i.height, &i.pixels.iter().map(|&p| (p != 0) as u8).collect::<Vec<_>>(), &[[0; 3], [255; 3]])).collect();
+        let bubbles: Vec<Model> = bubble_imgs.iter().map(|i| model(meshes, i.width, i.height, &i.pixels.iter().map(|&p| (p != 0) as u8).collect::<Vec<_>>(), &[[0; 3], [255; 3]], i.scale)).collect();
         // A910: chtab 1 image 10 + glint, 32 px wide, bottom 3 px above the tile's floor line, at the tile's left edge
-        let sword: Vec<Model> = [160, 161].into_iter().filter_map(pimg).filter(|i| !pal.is_empty() && i.bpp >= 4).map(|i| model(meshes, i.width, i.height, &i.pixels, &pal)).collect();
+        let sword: Vec<Model> = [160, 161].into_iter().filter_map(pimg).filter(|i| !pal.is_empty() && i.bpp >= 4).map(|i| model(meshes, i.width, i.height, &i.pixels, &pal, i.scale)).collect();
         for (what, ok) in [("floor sword (PRINCE.DAT 160/161)", sword.len() == 2), ("dungeon skeleton (VDUNGEON 1230/1231)", skeleton[0].is_some()), ("potion bottles (PRINCE.DAT 162..165)", bottles.is_some()), ("potion bubbles (PRINCE.DAT 166..172)", bubbles.len() == 7)] {
             if !ok {
                 info!("items: {what} not found, procedural look used");
@@ -508,14 +526,18 @@ impl Items {
                 .filter_map(pimg)
                 .map(|i| {
                     flame_px.push(i.pixels.iter().filter(|&&p| p != 0).count());
-                    flame_at.push(centroid(i.width, i.height, &i.pixels));
+                    flame_at.push(centroid_dos(&i));
                     let m = VoxelModel::revolve_runs(i.width, i.height, &i.pixels);
-                    let mesh = m.mesh(|p| {
-                        let [r, g, b] = pal.get(p as usize).copied().unwrap_or([255, 160, 0]);
-                        (Color::srgb_u8(r, g, b).to_linear() * FLAME_GAIN).with_alpha(1.0).to_f32_array()
-                    });
+                    let mesh = m.mesh_k(
+                        |p| {
+                            let [r, g, b] = pal.get(p as usize).copied().unwrap_or([255, 160, 0]);
+                            (Color::srgb_u8(r, g, b).to_linear() * FLAME_GAIN).with_alpha(1.0).to_f32_array()
+                        },
+                        false,
+                        i.scale,
+                    );
                     faces += mesh.count_vertices() / 4;
-                    Model { mesh: meshes.add(mesh), w: i.width, h: i.height }
+                    Model { mesh: meshes.add(hang_from_top(mesh, i.height, i.scale)), w: i.width.div_ceil(i.scale), h: i.height.div_ceil(i.scale) }
                 })
                 .collect()
         } else {
