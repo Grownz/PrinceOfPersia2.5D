@@ -139,7 +139,7 @@ mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms b
   sandstone tones of at least 5 %) and strips (`tiles::mac_wall_palette`, also the minimap). The brick layout is the DOS
   one, not the Mac block's drawing.
 - Title: the Mac's picture (TITLE 51, 574 x 352) is only the picture; it is drawn centred at the top of frame 41, as the
-  Mac shows it. The overlays (52..55) and story pages keep the DOS positions.
+  Mac shows it. The overlays (52..55) are centred on the picture by their visible pixels; story pages keep the DOS positions.
 - Princess chamber (cutscenes, the title screen's set): the Mac's picture PV 951 (Chamber1, 640 x 400, drawn at that size) is a complete painted
   room: bed with pillows and carpet, perspective floor, arcade, both front columns, the four thin columns, the far wall with its arched
   windows, the left window and two empty brass wall lamps (cups with horns at x 79/85 and 291/297, rim on line 121). The DOS 951 is only

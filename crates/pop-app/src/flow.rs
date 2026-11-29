@@ -221,6 +221,7 @@ pub struct HofCell(usize, bool);
 #[derive(Component)]
 pub struct Heart(bool, u8);
 
+const CENTRED: usize = usize::MAX; // layer x: centre the visible pixels on the picture
 /// The title and story pictures, RGBA, 320x200 times `k`: the scale of the title picture 51 (2 for the Mac art at its own
 /// 640x400, `image::decode_native`; layer positions stay in DOS px). Title pictures (palette 50) are opaque; pages (frame 41 + a
 /// 1-bpp text page in colour 15, palette 40) keep colour 0 transparent so the chamber set shows through. Positions VERIFIED (docs 2).
@@ -236,7 +237,15 @@ fn title_pics(dir: &str) -> Option<(usize, HashMap<Pic, Vec<u8>>)> {
             let pal = image::palette(dat.get(pal_id)?)?;
             let im = image::decode_native(dat.get(id)?)?;
             let n = (k / im.scale).max(1); // a 1x layer on a 2x canvas: pixels repeated
-            let (x0, y0) = (x0 * k, y0 * k);
+            let x0 = if x0 == CENTRED {
+                // centre the visible pixels (bounding box over all lines) on the screen centre, 160 DOS px
+                let col = |x: usize| (0..im.height).any(|y| im.pixels[y * im.width + x] != 0);
+                let (l, r) = ((0..im.width).find(|&x| col(x)).unwrap_or(0), (0..im.width).rfind(|&x| col(x)).unwrap_or(0));
+                (160 * k).saturating_sub((l + r + 1) * n / 2)
+            } else {
+                x0 * k
+            };
+            let y0 = y0 * k;
             for y in 0..(im.height * n).min(ch.saturating_sub(y0)) {
                 for x in 0..(im.width * n).min(cw.saturating_sub(x0)) {
                     let p = im.pixels[y / n * im.width + x / n];
@@ -253,12 +262,15 @@ fn title_pics(dir: &str) -> Option<(usize, HashMap<Pic, Vec<u8>>)> {
     let mut m = HashMap::new();
     // DOS 51 is the whole screen with its frame; the Mac's (docs/mac.md) is only the picture, centred at the top of frame 41
     let w51 = image::image_sizes(&dat, 51, 1)[0].1 as usize;
-    let bg: Vec<(u16, u16, usize, usize)> = if w51 < 320 { vec![(40, 41, 0, 0), (50, 51, (320 - w51) / 2, 0)] } else { vec![(50, 51, 0, 0)] };
+    let mac = w51 < 320;
+    let bg: Vec<(u16, u16, usize, usize)> = if mac { vec![(40, 41, 0, 0), (50, 51, (320 - w51) / 2, 0)] } else { vec![(50, 51, 0, 0)] };
     let title = |extra: &[(u16, u16, usize, usize)]| compose(&[&bg[..], extra].concat(), true);
+    // the Mac's overlays are drawn at other widths than the DOS ones: centre them instead of using the DOS x
+    let cx = |dos: usize| if mac { CENTRED } else { dos };
     m.insert(Pic::Title(0), title(&[])?);
-    m.insert(Pic::Title(1), title(&[(50, 52, 96, 106)])?);
-    m.insert(Pic::Title(2), title(&[(50, 53, 96, 122)])?);
-    m.insert(Pic::Title(3), title(&[(50, 54, 24, 107), (50, 55, 48, 184)])?);
+    m.insert(Pic::Title(1), title(&[(50, 52, cx(96), 106)])?);
+    m.insert(Pic::Title(2), title(&[(50, 53, cx(96), 122)])?);
+    m.insert(Pic::Title(3), title(&[(50, 54, cx(24), 107), (50, 55, cx(48), 184)])?);
     for (page, y) in [(42, 25), (43, 25), (44, 25), (45, 26)] {
         m.insert(Pic::Page(page), compose(&[(40, 41, 0, 0), (40, page, 24, y)], false)?);
     }
