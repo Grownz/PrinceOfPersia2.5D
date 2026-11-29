@@ -96,6 +96,11 @@ apart from the listed redraws):
   248 / 285 (-36 / -50), the lattice lip 1202 (-17), the palace pillar 295 (-9), the gate pieces 256..267 (-4), the palace speckle
   strips 363..365, 367, 369, 373, 376 (-15..-5). A positive dx (exit frames 237 / 238 / 240, 1 to 6 px; columns 289 / 295 of the
   dungeon, 1 to 3 px) would need a crop and is ignored, and so is the exit door 233 (dx -11 / -9), which room.rs centres in the doorway.
+- Big palace pillar 1288 / 1291: both shafts are the same at the DOS size (x 6..17, axis 12, also at 2x: 13..34), but the top piece's
+  capital slants to the image's left edge in its first 5 rows (DOS: from x 2), and `items::column_model` made every column whose top-left
+  pixel is set a square block (meant for the dungeon pillar 295). The top piece stood as a block, 1 px wider and square, on the round
+  bottom piece: a step at the join and its lit side face as a light speck in enhanced mode. A block now also needs most rows to reach the
+  left edge; the DOS images take the same branch as before (only the dungeon 295 is a block).
 - Palace 244 / 245 (the lattice strip the original draws right of a floor, 20 px up, `tiles::back_decor`): on the Mac each is the strip
   and, after a gap, the floor's sloped right piece (64 x 87 / 64 x 95, anchored at the floor line); drawn by the DOS rule the floor piece
   hung under the strip as a red triangle on the back wall. Only the rows above the first empty one are kept (`strip_only`: 32 x 10 /

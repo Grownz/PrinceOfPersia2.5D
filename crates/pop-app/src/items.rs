@@ -368,10 +368,12 @@ pub fn block_split(im: &image::Image) -> usize {
     (1..w).max_by_key(|&c| (0..im.height).filter(|&y| { let r = &im.pixels[y * w..]; r[c - 1] != 0 && r[c] != 0 && r[c - 1] != r[c] }).count()).unwrap_or(w)
 }
 
-/// The voxel model of a column image: a square block when its top row reaches the left edge (only the dungeon pillar 295:
-/// a front face of one colour band and a side face of another, the 2D view of a square stone pillar), else round.
+/// The voxel model of a column image: a square block when its top row and most rows reach the left edge (only the dungeon
+/// pillar 295: a front face of one colour band and a side face of another, the 2D view of a square stone pillar), else round.
+/// The Mac's big pillar top 1291 starts with a capital slanting to the left edge in its first 5 rows: as a block it stood
+/// 1 px wider and squarer than the round bottom piece 1288 under it, a step at the join.
 pub fn column_model(im: &image::Image) -> VoxelModel {
-    if im.pixels[0] != 0 {
+    if im.pixels[0] != 0 && (0..im.height).filter(|&y| im.pixels[y * im.width] != 0).count() * 2 > im.height {
         VoxelModel::block(im.width, im.height, &im.pixels, block_split(im))
     } else {
         let (h, px, axis, _) = column_sprite(im);
@@ -849,6 +851,9 @@ mod tests {
         // right side seen from the right, front to back: side colours 3, 4 then the corner
         assert_eq!((0..3).rev().map(|z| b.get(2, 0, z)).collect::<Vec<_>>(), [5, 3, 4]);
         assert_eq!(block_split(&image::Image { width: 5, height: 2, bpp: 4, pixels: vec![5, 5, 5, 3, 4, 5, 5, 5, 3, 3], scale: 1 }), 3);
+        // a capital reaching the left edge in its first rows only (the Mac's 1291) stays round: revolved models keep the image width
+        let cap = image::Image { width: 4, height: 6, bpp: 4, pixels: [[5, 5, 5, 5]; 2].into_iter().chain([[0, 5, 5, 0]; 4]).flatten().collect(), scale: 1 };
+        assert_eq!(column_model(&cap).w, 4);
     }
 
     /// Every column image of both sets: front projection = the (prepared) original image, few pixels dropped; prints the
