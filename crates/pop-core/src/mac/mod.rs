@@ -25,6 +25,26 @@ fn bad(msg: &str) -> io::Error {
 /// Nominal rate of the Mac's sampled sounds ('snd ' headers say 11127 Hz; 'csnd' carry none).
 pub const RATE: u16 = 11127;
 
+/// A sampled instrument of the Mac music (see `Mac::instruments`). `loop_start..loop_end` is the sustain loop (empty = plays once).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inst {
+    pub rate: f32,
+    pub loop_start: u32,
+    pub loop_end: u32,
+    /// key at which the sample plays at its own speed (INST root, or `base` when the INST has none)
+    pub root: u8,
+    pub base: u8,
+    pub pcm: Vec<u8>,
+}
+
+impl Inst {
+    /// Decodes a MACSND.DAT resource.
+    pub fn parse(r: &[u8]) -> Option<Inst> {
+        let le = |o: usize| r.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        Some(Inst { rate: le(0)? as f32, loop_start: le(4)?, loop_end: le(8)?, root: *r.get(12)?, base: *r.get(13)?, pcm: r.get(14..)?.to_vec() })
+    }
+}
+
 pub struct Mac {
     /// resource fork of the application "Prince of Persia"
     pub app: Rsrc,
@@ -59,6 +79,7 @@ impl Mac {
         put("LEVELS.DAT", self.levels());
         put("DIGISND1.DAT", self.sounds());
         put("MIDISND1.DAT", self.music());
+        put("MACSND.DAT", self.instrument_files());
         if let Some(g) = self.graphics() {
             for (name, res) in g {
                 put(name, res);
@@ -120,6 +141,35 @@ impl Mac {
             }
         }
         out
+    }
+
+    /// The 28 sampled instruments the music plays (INST 0..27). Each INST names its sample (`snd ` id, not always 6000 + n: several
+    /// instruments share one) and a root key (0 = the sample's own base note). The `snd ` header gives the 16.16 sample rate and
+    /// the loop points. Instruments without a sample (12 and 25 are dummies) are None.
+    pub fn instruments(&self) -> Vec<Option<Inst>> {
+        (0..28)
+            .map(|n| {
+                let i = self.app.get(b"INST", n)?;
+                let (sid, root) = (be16(i, 0)? as i16, be16(i, 2)? as i16);
+                let s = self.app.get(b"snd ", sid)?;
+                let fmt = be16(s, 0)?;
+                let ptr = be32(s, if fmt == 1 { 4 + be16(s, 2)? as usize * 6 + 2 } else { 6 } + 4)? as usize;
+                let len = be32(s, ptr + 4)? as usize;
+                let pcm = s.get(ptr + 22..ptr + 22 + len)?.to_vec();
+                let base = *s.get(ptr + 21)?;
+                if pcm.is_empty() {
+                    return None;
+                }
+                Some(Inst { rate: (be32(s, ptr + 8)? as f32 / 65536.0).round(), loop_start: be32(s, ptr + 12)?, loop_end: be32(s, ptr + 16)?, root: if root > 0 { root as u8 } else { base }, base, pcm })
+            })
+            .collect()
+    }
+
+    /// MACSND.DAT: instrument n as resource 10000 + n = u32 rate (Hz, LE), u32 loop start, u32 loop end, root key, base note, then
+    /// the 8-bit unsigned samples. Absent for the dummies.
+    fn instrument_files(&self) -> BTreeMap<u16, Vec<u8>> {
+        let enc = |i: &Inst| [&(i.rate.round() as u32).to_le_bytes()[..], &i.loop_start.to_le_bytes(), &i.loop_end.to_le_bytes(), &[i.root, i.base], &i.pcm[..i.pcm.len().min(65000)]].concat();
+        self.instruments().iter().enumerate().filter_map(|(n, i)| Some((10000 + n as u16, enc(i.as_ref()?)))).collect()
     }
 
     /// The application's DATA 0 with the runs of zeros from ZERO 0 put back (CODE 1's start-up loop copies DATA word by word;

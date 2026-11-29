@@ -79,6 +79,27 @@ fn sounds_and_music() {
     assert!(mu.values().any(|b| crate::midi::Smf::parse(&b[1..]).unwrap().is_mac()));
 }
 
+/// The 28 sampled instruments of the music: dummies 12 and 25, loops inside their samples, root keys set, and the MACSND.DAT copy
+/// the app reads decodes to the same data.
+#[test]
+fn instruments_are_complete() {
+    let Some(m) = open_or_skip() else { return };
+    let ins = m.instruments();
+    assert_eq!(ins.len(), 28);
+    assert_eq!(ins.iter().flatten().count(), 26);
+    assert!(ins[12].is_none() && ins[25].is_none());
+    for (n, i) in ins.iter().enumerate().filter_map(|(n, i)| Some((n, i.as_ref()?))) {
+        assert!((1_000..=30_000).contains(&i.pcm.len()), "inst {n} {}", i.pcm.len());
+        assert!((10_000.0..=30_000.0).contains(&i.rate), "inst {n} rate {}", i.rate);
+        assert!(i.loop_start <= i.loop_end && i.loop_end as usize <= i.pcm.len(), "inst {n} loop {}..{}", i.loop_start, i.loop_end);
+        assert!((24..=96).contains(&i.root), "inst {n} root {}", i.root);
+    }
+    assert_eq!((ins[1].as_ref().unwrap().root, ins[0].as_ref().unwrap().root, ins[0].as_ref().unwrap().base), (48, 60, 60));
+    let d = Dat::from_bytes(m.files()["MACSND.DAT"].clone()).unwrap();
+    assert_eq!(d.ids().count(), 26);
+    assert!(Inst::parse(d.get(10002).unwrap()).unwrap() == ins[2].clone().unwrap());
+}
+
 #[test]
 fn tables_and_sequences_match_dos() {
     let Some(m) = open_or_skip() else { return };
