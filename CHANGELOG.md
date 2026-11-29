@@ -10,6 +10,7 @@ The original game data is never part of the repository or a release; see `docs/P
 - Settings > Downloads lists "Original game (PC, DOS)" and "Original game (Macintosh)" next to the SoundFonts: installed or not, size, licence notice, progress bar, cancel, delete. After a download the game says to restart; the choice window and Settings > Graphics > Original data work with both copies.
 - Dev hooks `POP_DL_BASE` (download base URL, for tests against a local server) and `POP_DATA_FAKE` (states of the missing-data window).
 - Mac data with a DOS copy on disk: the "adlib" and "synth" sound sets play the real Mac MIDI music through the AdLib emulator (the instrument bank is read from the DOS PRINCE.DAT). Without a DOS copy the log now warns that no AdLib bank was found and music falls back to the built-in jingles; the log also names where the bank came from.
+- Mac data: the colour art is shown at its own double resolution instead of halved to the DOS size: the title and story pictures (640 x 400), the Prince, the guards and their swords as sprites, the tiles (floors, walls, palace walls, columns, doors, tapestries, windows, wall marks), the princess chamber and the cutscene sprites. Positions, collision and timing still use the DOS sizes. The voxel figures, voxel objects, items and the minimap stay at the DOS size. The PC data looks exactly as before.
 
 ## [0.7.1] - 2026-11-28
 

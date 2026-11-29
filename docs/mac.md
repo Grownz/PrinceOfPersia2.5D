@@ -81,17 +81,49 @@ Block -> DOS ids: 400 -> KID.DAT 400+i; 1750/2750/3750/4750/5750 -> GUARD/SKEL/F
 TITLE.DAT; 800/850/900/950/960 -> PV.DAT; 1200 / 2200 (dungeon / palace tiles) -> 200+i and 1200+i (measured: the slots
 match the DOS images at both bases by size ratio 2.0); 1360 / 2360 -> 360+i.
 
-The colour art is drawn at twice the DOS size. The prototype halves every shape (2x2 cell -> the most common opaque index
+The colour art is drawn at twice the DOS size. The converter halves every shape (2x2 cell -> the most common opaque index
 when at least two are opaque) and stores it as an 8-bit image (flags `0x7000`, `image::decode` bpp 8) with a 256-entry 8-bit
 palette resource (byte 2 = `0x88`, `image::palette`): the clut, and index 255 = clut colour 0 (white), because 0 means
 transparent. So every place that turns image pixels into world units, voxels, collision boxes or textures works unchanged,
-in classic and enhanced mode, sprites and voxels. Guard colours: PRINCE.DAT resource 10 holds 8 whole palettes, each clut
+in classic and enhanced mode, sprites and voxels.
+
+The full 2x shape rides along (`mac::image8`): flags bit 7 (`image::NATIVE`, 0x80; no DOS image has it, checked by
+`all_images_decode` over all 1347 decodable DOS images) is set and u16 height, u16 width and the 2x pixels follow the DOS-size
+pixels. `image::decode` ignores the tail, so its result is the same as before the 2x work (the DOS-size image is still built by
+`mac::halve`; block 150's black is cleared after the halving as before, and also in the 2x pixels); `image::decode_native`
+returns the 2x image with `Image.scale = 2` (`Image::dos_size` = pixels / scale), for a DOS image the same as `decode` with
+scale 1. `image::image_sizes` (the sim's frame sizes) reads the DOS-size header, so the sim sees exactly what it saw before.
+The 640 x 400 pictures make a resource of 256 KB: the DAT index keeps the low 16 bits of the size, `Dat::from_bytes` takes the
+gap to the next resource when it is larger by whole multiples of 65536. The Mac shape header's own dx / dy are not used (the
+frame tables' dx / dy are DOS units and stay).
+
+Who draws at 2x (`decode_native`; positions and sizes stay in DOS px, a 2x image counts half its pixels):
+
+- Title and story pictures (`flow::title_pics`): the canvas is 320 x 200 times the scale of TITLE 51 (640 x 400 for the Mac),
+  layer positions and the wipe in DOS px. The Mac story pages 42..45 are white text blocks (510 x 272 for page 42 = 255 x 136 DOS)
+  over the 640 x 400 frame 41, at the DOS positions; the PC canvas stays 320 x 200.
+- Sprites (`kid::material_for`): kid, guards (palettes unchanged), shadow, swords. The anchor comes from the logic size
+  (`Env::size_of`) as before; an odd-sized 2x image is half a DOS px narrower or shorter than that and is drawn from the anchor edge.
+- Tiles (`tiles::TileSet::load`): every image of a set is brought to the set's largest scale (`Image::at_scale`), so composites
+  (floor = base + right piece + lip, dungeon wall block = face 64 x 120 + strip, palace wall = rectangles + speckle strips at
+  scale k, `palace_wall(.., k)`) never mix scales. Floor rows, the exit frame height, the back-decor cut and the wall face size
+  scale with k; `Tex.w / h` are DOS px, so room.rs is unchanged. Atlas: 2x art is enlarged twice (cs 2: one MMPX pass, relief
+  normal map from the art as it is, ns 1) instead of 4x, the same texels per DOS px (the Mac atlas is 139 MB instead of 156 MB;
+  cs 4 on 2x art would be about 625 MB). Colour statistics (`mac_wall_palette`) and the exit gap use the DOS-size images, as the
+  minimap does.
+- Princess chamber (`cutscene::chamber_parts` with Mac data): PV 951 and the column piece 952 at 640 x 400 (`layer` takes the rect
+  in DOS px), and every cutscene sprite material (`cutscene::material`: actors, hourglass, sand, sprite flames).
+
+Still at the DOS size: the voxel figures (built from `decode`), the voxel objects and columns, the items (potions, floor sword,
+skeleton, bubbles, voxel flames: items.rs), the DOS chamber's bed (its carpet is completed in DOS pixels) and the minimap (a
+half-size thumbnail of the room: 2x art would only change its box filter, not add detail). Measured on level 1 / 4 in enhanced
+mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms before, 5.71..5.74 / 7.09..7.11 ms after. Guard colours: PRINCE.DAT resource 10 holds 8 whole palettes, each clut
 2000 with the 13 entries of clut 3000+c at index 105 (the guard shapes use exactly the indices 103..117, almost all 105..117, and clut 3000+c entries 0/1 are the skin tones of 105/106: the range fits; which c matches which DOS colour is not verified).
 
 ## Limits of the prototype
 
-- Graphics are shown at the DOS resolution (halved Mac art), not at the Mac's 2x. A full-resolution path needs a scale
-  factor on `image::Image` and in every place that converts image sizes to world units (86 places in 7 files of pop-app).
+- The voxel figures, objects, items and the minimap use the halved art (see "Graphics"). A voxel figure from the 2x art would
+  have four times the voxels.
 - The Mac art is redrawn, not traced: offsets and sizes differ from DOS by a pixel or two; the DOS draw positions (frame
   table, tile layout code) are used as they are, so some tiles and sprites sit slightly off.
 - Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: with
@@ -106,7 +138,7 @@ in classic and enhanced mode, sprites and voxels. Guard colours: PRINCE.DAT reso
   one, not the Mac block's drawing.
 - Title: the Mac's picture (TITLE 51, 574 x 352) is only the picture; it is drawn centred at the top of frame 41, as the
   Mac shows it. The overlays (52..55) and story pages keep the DOS positions.
-- Princess chamber (cutscenes, the title screen's set): the Mac's picture PV 951 (Chamber1, 640 x 400 halved) is a complete painted
+- Princess chamber (cutscenes, the title screen's set): the Mac's picture PV 951 (Chamber1, 640 x 400, drawn at that size) is a complete painted
   room: bed with pillows and carpet, perspective floor, arcade, both front columns, the four thin columns, the far wall with its arched
   windows, the left window and two empty brass wall lamps (cups with horns at x 79/85 and 291/297, rim on line 121). The DOS 951 is only
   arcade + black wall + floor, and the remake builds the rest in 3D around DOS pixel coordinates (thin and front column cut-outs, dotted
