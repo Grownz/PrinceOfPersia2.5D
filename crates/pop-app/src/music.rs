@@ -114,4 +114,68 @@ mod tests {
         assert!(pcm.iter().all(|s| s.is_finite() && s.abs() <= PEAK + 1e-4));
         assert!(pcm.iter().filter(|s| s.abs() > 0.01).count() > pcm.len() / 20, "mostly silent");
     }
+
+    /// Mac data + DOS bank (docs/mac.md): every Mac MIDI cue through `remap_mac(false)` and the OPL emulator is exactly as long as
+    /// its SMF, finite and not silent. Skips without POP_MAC_IMG or Original_data.
+    #[test]
+    fn mac_cues_render_through_opl() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Original_data/");
+        let (Some(img), Ok(prince)) = (std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))), Dat::open(format!("{dir}PRINCE.DAT"))) else { return eprintln!("skipping: no Mac image or Original_data") };
+        let bank = adlib::Bank::parse(prince.get(1).unwrap()).unwrap();
+        let files = pop_core::mac::Mac::open(&img).unwrap().files();
+        let mut n = 0;
+        for f in ["MIDISND1.DAT", "MIDISND2.DAT"] {
+            let Some(b) = files.get(f) else { continue }; // the Mac keeps all cues in MIDISND1
+            let dat = Dat::from_bytes(b.clone()).unwrap();
+            for id in dat.ids().filter(|&i| i >= 10000) {
+                let smf = Smf::parse(&dat.get(id).unwrap()[1..]).unwrap();
+                let m = if smf.is_mac() { smf.remap_mac(false) } else { smf };
+                let pcm = render_opl(&m, &bank);
+                assert_eq!(pcm.len(), (m.length_micros * RATE as u64 / 1_000_000) as usize, "cue {id}");
+                assert!(pcm.iter().all(|s| s.is_finite()), "cue {id}");
+                assert!(pcm.iter().filter(|s| s.abs() > 0.01).count() > pcm.len() / 50, "cue {id} mostly silent");
+                n += 1;
+            }
+        }
+        assert!(n >= 20, "{n} cues");
+    }
+
+    /// Local tool (ignored): writes every Mac cue (OPL through the DOS bank, and FluidR3 via POP_DUMP_SF) and its DOS twin to
+    /// 16-bit WAV files in POP_DUMP_OUT, and prints `id kind samples rate peak rms notes` lines.
+    #[test]
+    #[ignore]
+    fn dump_cues() {
+        let out = std::env::var("POP_DUMP_OUT").unwrap();
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Original_data/");
+        let bank = adlib::Bank::parse(Dat::open(format!("{dir}PRINCE.DAT")).unwrap().get(1).unwrap()).unwrap();
+        let sf = std::env::var("POP_DUMP_SF").ok().map(|p| std::sync::Arc::new(rustysynth::SoundFont::new(&mut std::io::BufReader::new(std::fs::File::open(p).unwrap())).unwrap()));
+        let files = pop_core::mac::Mac::open(&pop_core::mac::find_image(std::path::Path::new(&std::env::var("POP_MAC_IMG").unwrap())).unwrap()).unwrap().files();
+        let wav = |name: String, id: u16, pcm: &[f32], rate: u32, notes: usize| {
+            let n = pcm.len() as u32 * 2;
+            let mut b = [b"RIFF".as_slice(), &(36 + n).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &[1, 0, 1, 0], &rate.to_le_bytes(), &(rate * 2).to_le_bytes(), &[2, 0, 16, 0], b"data", &n.to_le_bytes()].concat();
+            b.extend(pcm.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
+            std::fs::write(format!("{out}/{name}.wav"), b).unwrap();
+            let rms = (pcm.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / pcm.len().max(1) as f64).sqrt();
+            println!("{id} {name} {} {rate} {:.3} {rms:.4} {notes}", pcm.len(), pcm.iter().fold(0f32, |a, s| a.max(s.abs())));
+        };
+        for f in ["MIDISND1.DAT", "MIDISND2.DAT"] {
+            let Some(b) = files.get(f) else { continue };
+            let mac = Dat::from_bytes(b.clone()).unwrap();
+            let dos: Vec<Dat> = ["MIDISND1.DAT", "MIDISND2.DAT"].iter().filter_map(|n| Dat::open(format!("{dir}{n}")).ok()).collect();
+            for id in mac.ids().filter(|&i| i >= 10000) {
+                let smf = Smf::parse(&mac.get(id).unwrap()[1..]).unwrap();
+                let notes = smf.events.iter().filter(|e| matches!(e.msg, pop_core::midi::Msg::NoteOn { vel, .. } if vel > 0)).count();
+                let m = if smf.is_mac() { smf.remap_mac(false) } else { smf };
+                wav(format!("cue{id}_mac_opl"), id, &render_opl(&m, &bank), RATE, notes);
+                if let Some(sf) = &sf {
+                    let g = Smf::parse(&mac.get(id).unwrap()[1..]).unwrap();
+                    let mac_prog = g.is_mac();
+                    wav(format!("cue{id}_mac_sf"), id, &render_sf(&if mac_prog { g.remap_mac(true) } else { g }, sf, SF_RATE, mac_prog), SF_RATE, notes);
+                }
+                if let Some(d) = dos.iter().find_map(|d| d.get(id)) {
+                    wav(format!("cue{id}_dos_opl"), id, &render_opl(&Smf::parse(&d[1..]).unwrap(), &bank), RATE, 0);
+                }
+            }
+        }
+    }
 }
