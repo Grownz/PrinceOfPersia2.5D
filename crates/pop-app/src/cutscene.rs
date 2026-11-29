@@ -19,6 +19,8 @@ use pop_core::cutscene::{Actor, Cutscene, End, Scene, Slot, SpriteFile, STAR_COL
 use pop_core::{dat::Dat, image};
 use std::collections::HashMap;
 
+mod mac;
+
 /// Where the chamber set is built (far below the level rooms, so neither lights nor geometry mix).
 pub const ORIGIN: Vec3 = Vec3::new(0.0, -80.0, 0.0);
 /// The cutscene floor line (Char.y 166) is the floor of the set's bottom row.
@@ -141,19 +143,36 @@ const TORCH_BOTTOM: f32 = 116.0;
 /// (a cup centre minus 8, like `TORCH_X`) stands in the cup, its bottom on line 123.
 const MAC_TORCH_X: [f32; 2] = [74.5, 286.5];
 const MAC_TORCH_BOTTOM: f32 = 123.0;
-/// Where the Mac's front column piece (PV 952) fits the picture's right front column (x, line; best match of the pixels, the DOS
-/// piece is drawn at (240, 109)).
-const MAC_PIECE: (usize, usize) = (237, 109);
 
 /// Whether the data is the Macintosh version's (a mounted image, docs/mac.md): its picture 951 is the whole room.
 fn mac() -> bool {
     pop_core::vfs::mounted().is_some()
 }
-fn torch_x(i: usize) -> f32 {
-    if mac() { MAC_TORCH_X[i] } else { TORCH_X[i] }
+
+/// The depths of the set's planes, per picture: the far wall (where the floor ends), the thin columns with the arcade on them, the
+/// torches' holders (the flame stands 0.1 in front, `room::chamber_flames`). DOS: `room::CHAMBER_DEPTH` / `ARCADE_Z` (thin columns
+/// on line 146, holders on their plane); Mac: from its own picture's floor lines (`mac::FLOOR_TOP`, the thin bases on line 150), the
+/// lamps hang on the far wall.
+struct Planes {
+    wall: f32,
+    thin: f32,
+    torch: f32,
+    torch_x: [f32; 2],
+    torch_bottom: f32,
 }
-fn torch_bottom() -> f32 {
-    if mac() { MAC_TORCH_BOTTOM } else { TORCH_BOTTOM }
+
+/// z of a voxel flame on the set's torch plane (`room::chamber_flames`' `rel.z` is on the DOS holders' plane).
+fn flame_z(rel_z: f32, pl: &Planes) -> f32 {
+    if pl.torch == room::ARCADE_Z { rel_z } else { rel_z - room::ARCADE_Z + pl.torch }
+}
+
+fn planes() -> Planes {
+    if mac() {
+        let wall = floor_z(mac::FLOOR_TOP);
+        Planes { wall, thin: floor_z(mac::THIN_ROWS.1.ceil()), torch: wall + 0.05, torch_x: MAC_TORCH_X, torch_bottom: MAC_TORCH_BOTTOM }
+    } else {
+        Planes { wall: -room::CHAMBER_DEPTH, thin: room::ARCADE_Z, torch: room::ARCADE_Z, torch_x: TORCH_X, torch_bottom: TORCH_BOTTOM }
+    }
 }
 /// The front columns of PV 951 (a 10 px shaft from y 107 to the screen bottom, x 64..73 and 245..254): shaft left edge
 /// and axis depth. The left one stands in the hole PV 981 leaves for it
@@ -179,15 +198,20 @@ fn chamber_level(base: &pop_core::level::Level) -> pop_core::level::Level {
 /// The carpet of the bed as a mesh on the floor (y 0.003): one strip per picture line, each at the floor depth the camera sees that
 /// line at, so the picture appears exactly as painted; u = x / 240 px, v = row / 41.
 fn bed_mesh() -> Mesh {
+    floor_strips(142.0, 41, 1.0, (-(CARPET_EXT as f32), 240.0), 0.003)
+}
+
+/// A picture's floor rows as a mesh on the floor (height `y`): `rows` strips of `step` lines from line `top`, each line at the floor
+/// depth the camera sees it at, from screen x `xs.0` to `xs.1`; u = 0..1 across, v = 0..1 down.
+fn floor_strips(top: f32, rows: usize, step: f32, xs: (f32, f32), y: f32) -> Mesh {
     use bevy::mesh::{Indices, PrimitiveTopology};
-    let (rows, w) = (41usize, 240.0f32);
     let (mut pos, mut uv, mut idx) = (vec![], vec![], vec![]);
     for r in 0..=rows {
-        let line = 142.0 + r as f32;
+        let line = top + r as f32 * step;
         let z = floor_z(line);
         let k = far_scale(-z);
-        for (i, px) in [-(CARPET_EXT as f32), w].into_iter().enumerate() {
-            pos.push([CAM_X + (wx(px) - CAM_X) * k, 0.003, z]);
+        for (i, px) in [xs.0, xs.1].into_iter().enumerate() {
+            pos.push([CAM_X + (wx(px) - CAM_X) * k, y, z]);
             uv.push([i as f32, r as f32 / rows as f32]);
         }
         if r > 0 {
@@ -310,13 +334,128 @@ fn layer(cmds: &mut Commands, quad: &Handle<Mesh>, mats: &mut Assets<StandardMat
             rgba.extend_from_slice(&[c[0], c[1], c[2], if p != 0 && keep(x / s, y / s) { 255 } else { 0 }]);
         }
     }
-    let mut img = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    sheet(cmds, quad, mats, imgs, rgba, (w, h), (x0 as f32, y0 as f32, x1 as f32, y1 as f32), depth, shift);
+}
+
+/// An RGBA image (`size` px) as an unlit cut-out sheet on the plane `depth` units behind the picture plane, covering the picture
+/// rectangle `rect` (DOS px) moved by `shift` px. Returns the entity and its material.
+#[allow(clippy::too_many_arguments)]
+fn sheet(cmds: &mut Commands, quad: &Handle<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, rgba: Vec<u8>, size: (usize, usize), rect: (f32, f32, f32, f32), depth: f32, shift: f32) -> (Entity, Handle<StandardMaterial>) {
+    let (x0, y0, x1, y1) = rect;
+    let mut img = Image::new(Extent3d { width: size.0 as u32, height: size.1 as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
     img.sampler = ImageSampler::nearest();
     let mat = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, alpha_mode: AlphaMode::Mask(0.5), ..default() });
-    let (xa, xb) = (far_at(depth, x0 as f32 + shift, 0.0).0, far_at(depth, x1 as f32 + shift, 0.0).0);
-    let (yt, yb) = (far_at(depth, 0.0, y0 as f32).1, far_at(depth, 0.0, y1 as f32).1);
+    let (xa, xb) = (far_at(depth, x0 + shift, 0.0).0, far_at(depth, x1 + shift, 0.0).0);
+    let (yt, yb) = (far_at(depth, 0.0, y0).1, far_at(depth, 0.0, y1).1);
     // a single sheet (a box would show its side faces at the edges of a wide view)
-    cmds.spawn((Mesh3d(quad.clone()), MeshMaterial3d(mat), Transform::from_translation(ORIGIN + Vec3::new((xa + xb) / 2.0, (yt + yb) / 2.0, -depth)).with_scale(Vec3::new(xb - xa, yt - yb, 1.0)), Chamber));
+    let e = cmds.spawn((Mesh3d(quad.clone()), MeshMaterial3d(mat.clone()), Transform::from_translation(ORIGIN + Vec3::new((xa + xb) / 2.0, (yt + yb) / 2.0, -depth)).with_scale(Vec3::new(xb - xa, yt - yb, 1.0)), Chamber)).id();
+    (e, mat)
+}
+
+/// A piece of the Mac chamber that shows the picture: unlit in classic (as painted), lit in enhanced so the torches light it and the
+/// actors' shadows fall on it (`render` swaps the material).
+#[derive(Component)]
+pub struct Painted(Handle<StandardMaterial>, Handle<StandardMaterial>);
+
+/// Give a picture piece its lit twin (`Painted`).
+fn painted(cmds: &mut Commands, mats: &mut Assets<StandardMaterial>, (e, unlit): (Entity, Handle<StandardMaterial>)) {
+    let lit = mats.get(&unlit).map(lit_carpet).map_or(unlit.clone(), |l| mats.add(l));
+    cmds.entity(e).insert(Painted(unlit, lit));
+}
+
+/// An RGBA image mirrored left to right.
+fn flipped(px: &[u8], w: usize) -> Vec<u8> {
+    px.chunks(w * 4).flat_map(|row| row.chunks(4).rev().flatten().copied().collect::<Vec<u8>>()).collect()
+}
+
+/// Sideways floor of the Mac set beyond the picture (DOS px each side): wider than a 21:9 view needs (77 px).
+const MAC_FLOOR_EXT: usize = 100;
+
+/// The Mac set's floor: one strip per picture row (`rows` rows at scale `s`) from its far edge to the screen bottom, `MAC_FLOOR_EXT`
+/// px beyond the picture on each side.
+fn mac_floor_mesh(rows: usize, s: usize) -> Mesh {
+    let ext = MAC_FLOOR_EXT as f32;
+    floor_strips(mac::FLOOR_TOP, rows, 1.0 / s as f32, (-ext, 320.0 + ext), 0.0)
+}
+
+/// The Macintosh chamber in 3D, cut out of its picture PV 951 (`im` at its own scale, `im1` the DOS-size copy for the voxel columns;
+/// `cutscene::mac`, docs/mac.md): the far wall on the plane where the painted floor ends, the arcade on the thin columns' plane, the
+/// thin columns and the front columns standing on the floor (voxel or flat like the DOS set's), the piers above the front columns,
+/// the floor with the baked bed and carpet as one strip per picture row. Every piece is filled where a nearer one covers it. For a
+/// wide view the wall, arcade and piers go on mirrored at the picture's edges (the wall without its lamps) with mirrored columns in
+/// front, and the floor goes on with the picture's plain tiles (never a mirrored bed).
+#[allow(clippy::too_many_arguments)]
+fn mac_chamber(cmds: &mut Commands, p: &Palette, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, im: &image::Image, im1: &image::Image, pal: &[[u8; 3]]) {
+    let o = ORIGIN;
+    let (w, h, s) = (im.width, im.height, im.scale);
+    let lab = mac::labels(im, pal);
+    let px = mac::rgba(im, pal);
+    let pl = planes();
+    let front_z = floor_z(200.0);
+    let quad = meshes.add(Rectangle::new(1.0, 1.0));
+    let (right, x0) = (320.0, 0.0);
+    // the picture rows `y0..y1` (lines) as sheets on the plane `z`, the picture itself and its mirrored copies beside it
+    let mut sheets = |cmds: &mut Commands, rgba: &[u8], copy: &[u8], (y0, y1): (f32, f32), z: f32| {
+        let rows = rgba.len() / (w * 4);
+        let pieces = [(rgba.to_vec(), 0.0), (flipped(copy, w), -right), (flipped(copy, w), right)];
+        for (img, shift) in pieces {
+            let e = sheet(cmds, &quad, mats, imgs, img, (w, rows), (x0, y0, right, y1), -z, shift);
+            painted(cmds, mats, e);
+        }
+    };
+    let row = |line: f32| (line * s as f32) as usize;
+    // the far wall: the picture above the floor without the columns, arcade and piers; its mirrored copies without the lamps
+    let top = row(mac::FLOOR_TOP);
+    let (wall, wall_copy) = mac::wall_textures(&px, &lab, w, s);
+    sheets(cmds, &wall, &wall_copy, (0.0, mac::FLOOR_TOP), pl.wall);
+    // the arcade on the thin columns' plane, the piers in front of everything on the front columns' plane
+    let only = |rows: usize, keep: &dyn Fn(u8) -> bool| -> Vec<u8> {
+        let mut v = px[..w * rows * 4].to_vec();
+        for (c, &l) in v.chunks_mut(4).zip(&lab) {
+            if !keep(l) {
+                c[3] = 0;
+            }
+        }
+        v
+    };
+    let arcade = only(row(mac::ARCADE_END), &|l| l == mac::ARCADE);
+    sheets(cmds, &arcade, &arcade, (0.0, mac::ARCADE_END), pl.thin);
+    let piers = only(row(mac::FRONT_ROWS.0), &|l| l == mac::PIER || l == mac::PIER + 1);
+    sheets(cmds, &piers, &piers, (0.0, mac::FRONT_ROWS.0), front_z);
+    // the floor with the bed and the carpet, the columns' feet filled
+    let (tex, tw) = mac::floor_texture(&mac::floor_filled(&px, &lab, w, h, s), w, h, s, MAC_FLOOR_EXT);
+    let mesh = meshes.add(mac_floor_mesh(h - top, s));
+    let mut img = Image::new(Extent3d { width: tw as u32, height: (h - top) as u32, depth_or_array_layers: 1 }, TextureDimension::D2, tex, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    img.sampler = ImageSampler::nearest();
+    let unlit = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, ..default() });
+    let e = cmds.spawn((Mesh3d(mesh), MeshMaterial3d(unlit.clone()), Transform::from_translation(o), Chamber)).id();
+    painted(cmds, mats, (e, unlit));
+    // the columns: cut out of the DOS-size picture (voxel / flat like the DOS set's columns), standing on the floor where their foot
+    // is painted; mirrored copies for a wide view; with procedural tiles the picture's cut-out on the column's plane
+    let lab1 = mac::labels(im1, pal);
+    let pieces = mac::THIN_AXES.iter().enumerate().map(|(i, &a)| (mac::THIN + i as u8, a, mac::THIN_ROWS, 11.0, pl.thin)).chain(mac::FRONT_AXES.iter().enumerate().map(|(i, &a)| (mac::FRONT + i as u8, a, mac::FRONT_ROWS, 18.0, front_z)));
+    for (l, axis, (y0, y1), half, z) in pieces {
+        let (y0, y1) = (y0.floor() as usize, (y1.ceil() as usize).min(im1.height));
+        let (c0, c1) = (((axis - half).floor() as usize), ((axis + half).ceil() as usize).min(im1.width));
+        let (cw, ch) = (c1 - c0, y1 - y0);
+        let cut: Vec<u8> = (y0..y1).flat_map(|y| (c0..c1).map(move |x| (y, x))).map(|(y, x)| if lab1[y * im1.width + x] == l { im1.pixels[y * im1.width + x] } else { 0 }).collect();
+        let (v, t) = column_assets(meshes, mats, imgs, pal, cw, ch, &cut, axis - c0 as f32);
+        let k = far_scale(-z);
+        let mut built = false;
+        for ax in [axis, -axis, 2.0 * right - axis] {
+            if !(-100.0..420.0).contains(&ax) {
+                continue;
+            }
+            let (left, bottom) = far_at(-z, ax - (axis - c0 as f32), y1 as f32);
+            let top = far_at(-z, 0.0, y0 as f32).1;
+            built |= room::chamber_column(cmds, p, &v, &t, Vec3::new(o.x + left, o.y + bottom, o.z + z), o.y + top, k);
+        }
+        if !built {
+            let only = only(h, &|m| m == l);
+            let e = sheet(cmds, &quad, mats, imgs, only, (w, h), (x0, 0.0, right, 200.0), -z, 0.0);
+            painted(cmds, mats, e);
+        }
+    }
 }
 
 /// Everything of the princess chamber that depends on the `Palette` (tiles, columns, torch holders), plus the sky and the
@@ -328,30 +467,11 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
     let pv951 = cut.pv.as_ref().and_then(|d| Some((image::decode(d.get(951)?)?, image::palette(d.get(950)?)?)));
     let mac = mac();
     if mac {
-        // drawn at the picture's own 640 x 400 (layout in DOS px)
-        let pv951 = cut.pv.as_ref().and_then(|d| Some((image::decode_native(d.get(951)?)?, image::palette(d.get(950)?)?)));
-        // Mac data: the Mac's picture 951 is a complete painted room (bed, carpet, floor, arcade, columns, wall lamps), so it is the whole
-        // backdrop, on the plane of the torches; mirrored copies go on to the sides of a wide view. None of the DOS cut-outs is used.
+        // Mac data: the Mac's picture 951 is a complete painted room (bed, carpet, floor, arcade, columns, wall lamps), cut into the set's
+        // pieces at its own 640 x 400 (`mac_chamber`); none of the DOS cut-outs or tiles is used (the room has no tiles of its own)
         cmds.insert_resource(StarMats(vec![]));
-        if let Some((im, pal)) = pv951.as_ref() {
-            let sheet = meshes.add(Rectangle::new(1.0, 1.0));
-            let all: &dyn Fn(usize, usize) -> bool = &|_, _| true;
-            layer(cmds, &sheet, mats, imgs, im, pal, (0, 0, 320, 200), all, -room::ARCADE_Z, 0.0, false);
-            layer(cmds, &sheet, mats, imgs, im, pal, (1, 0, 319, 200), all, -room::ARCADE_Z, 318.0, true);
-            layer(cmds, &sheet, mats, imgs, im, pal, (1, 0, 319, 200), all, -room::ARCADE_Z, -318.0, true);
-            // the right front column's piece (PV 952, 16 x 91, drawn at (240, 109) like the DOS foretable piece, over the picture's
-            // column) in front of the actors on the front columns' plane, so the figures walk behind it
-            if let Some(piece) = cut.pv.as_ref().and_then(|d| image::decode_native(d.get(952)?)) {
-                let s = piece.scale;
-                let (cw, ch, (px, py)) = (320 * s, 200 * s, (MAC_PIECE.0 * s, MAC_PIECE.1 * s));
-                let mut canvas = image::Image { width: cw, height: ch, bpp: piece.bpp, pixels: vec![0; cw * ch], scale: s };
-                for y in 0..piece.height.min(ch - py) {
-                    let w = piece.width.min(cw - px);
-                    canvas.pixels[(py + y) * cw + px..][..w].copy_from_slice(&piece.pixels[y * piece.width..][..w]);
-                }
-                let (pw, ph) = (piece.width.div_ceil(s), piece.height.div_ceil(s));
-                layer(cmds, &sheet, mats, imgs, &canvas, pal, (MAC_PIECE.0, MAC_PIECE.1, (MAC_PIECE.0 + pw).min(320), (MAC_PIECE.1 + ph).min(200)), all, -floor_z(200.0), 0.0, false);
-            }
+        if let Some((im, pal, im1)) = cut.pv.as_ref().and_then(|d| Some((image::decode_native(d.get(951)?)?, image::palette(d.get(950)?)?, image::decode(d.get(951)?)?))) {
+            mac_chamber(cmds, p, meshes, mats, imgs, &im, &im1, &pal);
         }
     } else {
     // depths from the picture: the lines the things stand on (floor_z): the front columns on 200, the thin ones on 146, the far
@@ -431,13 +551,15 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
         }
     }
     }
-    let k = far_scale(-room::ARCADE_Z);
-    // torches: holder (the level's 346 with original tiles) and the level light (a `TorchLight` like the levels': enhanced mode
-    // puts it at the flame's pixels, `room::flicker`; classic keeps the old place)
+    // torches: holder (the level's 346 with original tiles; the Mac's lamps are painted on its wall) and the level light (a `TorchLight`
+    // like the levels': enhanced mode puts it at the flame's pixels, `room::flicker`; classic keeps the old place)
+    let pl = planes();
+    let far = |px: f32, line: f32| far_at(-pl.torch, px, line);
+    let k = far_scale(-pl.torch);
     let flames = room::chamber_flames(p);
     for i in 0..TORCH_X.len() {
-        let x = torch_x(i);
-        let (cx, cy) = far(x + 8.0, torch_bottom());
+        let x = pl.torch_x[i];
+        let (cx, cy) = far(x + 8.0, pl.torch_bottom);
         if !mac && !room::chamber_holder(cmds, p, o + Vec3::new(cx, cy, 0.0), k) {
             room::chamber_box(cmds, p, "dark", o + Vec3::new(cx - 0.08, cy - 0.25, room::ARCADE_Z - 0.1), o + Vec3::new(cx + 0.08, cy + 0.02, room::ARCADE_Z + 0.05));
         }
@@ -446,21 +568,21 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
         let (lo, rest) = match flames {
             Some((_, _, rel)) => {
                 let lo = o.truncate() + Vec2::new(cx + rel.x * k, cy + rel.y * k);
-                (lo, lo.extend(o.z + rel.z + 0.17 * k))
+                (lo, lo.extend(o.z + flame_z(rel.z, &pl) + 0.17 * k))
             }
-            None => (Vec2::ZERO, Vec3::new(o.x + cx, o.y + far(x + 8.0, torch_bottom() - 8.0).1, o.z + room::ARCADE_Z + 0.4)),
+            None => (Vec2::ZERO, Vec3::new(o.x + cx, o.y + far(x + 8.0, pl.torch_bottom - 8.0).1, o.z + pl.torch + 0.4)),
         };
-        let classic = o + Vec3::new(cx, cy + 0.6, room::ARCADE_Z + 0.6);
+        let classic = o + Vec3::new(cx, cy + 0.6, pl.torch + 0.6);
         cmds.spawn((room::torch_light(), room::TorchLight(0, i as u8, 1.0, lo), room::ChamberTorch { i, classic, rest, k, voxel: flames.is_some() }, Transform::from_translation(classic), Chamber));
     }
     // the air (enhanced + atmosphere, fx.rs): dust motes round the torches' glows and embers over the flames, as in a palace room.
     // No light shafts: the chamber has no window in its back wall, the arcade opens onto the night sky, not onto a sun. The
     // set is open, so the dust has no solid tiles (mask 0).
-    let spots: Vec<Vec2> = (0..TORCH_X.len()).map(|i| { let (cx, cy) = far(torch_x(i) + 8.0, torch_bottom()); Vec2::new(cx, cy + 0.05) + o.truncate() }).collect();
+    let spots: Vec<Vec2> = (0..TORCH_X.len()).map(|i| { let (cx, cy) = far(pl.torch_x[i] + 8.0, pl.torch_bottom); Vec2::new(cx, cy + 0.05) + o.truncate() }).collect();
     if let Some((c, size)) = crate::fx::dust_rect(&spots) {
         let mut a = [Vec2::ZERO; 4];
         a[..spots.len()].copy_from_slice(&spots);
-        let z = o.z + room::ARCADE_Z + 0.4;
+        let z = o.z + pl.torch + 0.4;
         cmds.spawn((crate::fx::FxSpawn::Dust(a, spots.len(), 0, o.truncate()), Transform::from_translation(c.extend(z)).with_scale(size.extend(1.0)), Chamber));
         for s in &spots {
             let (c, size) = crate::fx::ember_rect(s.x, s.y - 0.05);
@@ -680,6 +802,7 @@ pub fn render(
         Query<(&mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), With<Bed>>,
         Query<&mut BackgroundColor, With<FadeOverlay>>,
         Query<&mut Transform, (With<Camera3d>, Without<crate::mirror::MirrorCam>)>,
+        Query<(&Painted, &mut MeshMaterial3d<StandardMaterial>)>,
     )>,
 ) {
     use crate::flow::Screen;
@@ -744,21 +867,31 @@ pub fn render(
     // torch flames: PRINCE.DAT 151 + frame (palette 150); voxel objects: the level's voxel flame of that frame on its holder
     let idle = c.idle;
     let vflames = room::chamber_flames(&pal);
+    let pl = planes();
     for (FlameSprite(i), mut t, mut vis, mut mat, mut mesh) in &mut q.p2() {
-        let frame = cs.map_or(((idle / 6 + *i as u32 * 5) % 9) as u8, |cs| cs.torch[*i]);        let shown = match vflames {
+        let frame = cs.map_or(((idle / 6 + *i as u32 * 5) % 9) as u8, |cs| cs.torch[*i]);
+        let shown = match vflames {
             Some((frames, fmat, rel)) => on_set.then(|| {
-                let (fx, fy) = far(torch_x(*i) + 8.0, torch_bottom());
-                let k = far_scale(-room::ARCADE_Z);
-                *t = Transform::from_translation(ORIGIN + Vec3::new(fx + rel.x * k, fy + rel.y * k, rel.z)).with_scale(room::voxel_px() * k);
+                let (fx, fy) = far_at(-pl.torch, pl.torch_x[*i] + 8.0, pl.torch_bottom);
+                let k = far_scale(-pl.torch);
+                *t = Transform::from_translation(ORIGIN + Vec3::new(fx + rel.x * k, fy + rel.y * k, flame_z(rel.z, &pl))).with_scale(room::voxel_px() * k);
                 mesh.set_if_neq(Mesh3d(frames[frame as usize % frames.len()].mesh.clone()));
                 fmat.clone()
             }),
             None => on_set.then(|| material(c, &mut imgs, &mut mats, 2, 151 + frame as u16, 150)).flatten().map(|(m, w, h)| {
-                place(&mut t, wx(if mac() { torch_x(*i) + 8.0 - w / 2.0 } else { TORCH_X[*i] }), wy(torch_bottom()), room::ARCADE_Z + 0.2, w, h, false);
+                place(&mut t, wx(if mac() { pl.torch_x[*i] + 8.0 - w / 2.0 } else { TORCH_X[*i] }), wy(pl.torch_bottom), pl.torch + 0.2, w, h, false);
                 m
             }),
         };
         set_vis(&mut vis, &mut mat, shown);
+    }
+    // the Mac set's picture pieces: lit in enhanced mode, as painted in classic
+    let enhanced = *mode == crate::settings::RenderMode::Enhanced;
+    for (Painted(unlit, lit), mut m) in &mut q.p7() {
+        let want = if enhanced { lit } else { unlit };
+        if m.0 != *want {
+            m.0 = want.clone();
+        }
     }
     if let Some(cs) = cs {
         for (StarDot(i), mut mat) in &mut q.p3() {
@@ -858,6 +991,27 @@ mod tests {
             // y component of u x v = u.z * v.x - u.x * v.z
             assert!(u[1] * v[0] - u[0] * v[1] > 0.0, "triangle {t:?} faces down");
         }
+    }
+
+    /// The Mac floor covers its picture rows: from the far edge (on the far wall's plane, `planes`' Mac wall) to the screen bottom
+    /// (line 200), every row as wide on the screen as the picture plus the sideways floor, facing up.
+    #[test]
+    fn mac_floor_covers_the_picture_rows() {
+        use bevy::mesh::{Indices, VertexAttributeValues};
+        let (rows, s) = (111, 2);
+        let m = super::mac_floor_mesh(rows, s);
+        let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(bevy::prelude::Mesh::ATTRIBUTE_POSITION) else { panic!("positions") };
+        assert_eq!(p.len(), 2 * (rows + 1));
+        assert!((p[0][2] - super::floor_z(super::mac::FLOOR_TOP)).abs() < 1e-5 && (p[p.len() - 1][2] - super::floor_z(200.0)).abs() < 1e-4);
+        let ext = super::MAC_FLOOR_EXT as f32;
+        for v in p.chunks(2) {
+            // back onto the picture plane: the strip's ends are the picture's x range plus the sideways floor
+            let k = super::far_scale(-v[0][2]);
+            let screen = |x: f32| ((super::CAM_X + (x - super::CAM_X) / k) + 0.5) * 32.0;
+            assert!((screen(v[0][0]) + ext).abs() < 1e-2 && (screen(v[1][0]) - 320.0 - ext).abs() < 1e-2, "{v:?}");
+        }
+        let Some(Indices::U32(idx)) = m.indices() else { panic!("indices") };
+        assert_eq!(idx.len(), rows * 6);
     }
 
     /// The set's pieces through the palace mapping (docs/texture_inventory.md 17): every lattice screen
