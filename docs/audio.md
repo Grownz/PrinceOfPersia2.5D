@@ -270,14 +270,38 @@ instrument bank (6.4); PRINCE.DAT resource 2 (91 bytes) is not loaded by the dev
 
 ### 4.1 Which music plays with which data (sound modes)
 
-| data | adlib / synth | soundfont | original |
-|---|---|---|---|
-| DOS | MIDISND through the AdLib driver + OPL2 emulator (bank = PRINCE.DAT 1 of the data folder) | MIDI through the font | digitized/speaker clips, else synthesized |
-| Mac + DOS copy on disk | the Mac MIDI (`Smf::remap_mac(false)`) through the OPL emulator with the DOS bank (`audio::find_bank` looks in POP_DATA, Original_data next to the exe / in the cwd, settings `data_path`) | Mac MIDI through the font (`remap_mac(true)`) | Mac samples, else synthesized |
-| Mac only | no bank: WARN in the log, falls back to the invented jingles of `synth.rs` (stage 2: a sampler) | Mac MIDI through the font | Mac samples, else synthesized |
+| data | adlib / synth | soundfont | original | mac (Mac samples) |
+|---|---|---|---|---|
+| DOS | MIDISND through the AdLib driver + OPL2 emulator (bank = PRINCE.DAT 1 of the data folder) | MIDI through the font | digitized/speaker clips, else synthesized | = adlib |
+| Mac + DOS copy on disk | the Mac MIDI (`Smf::remap_mac(false)`) through the OPL emulator with the DOS bank (`audio::find_bank` looks in POP_DATA, Original_data next to the exe / in the cwd, settings `data_path`) | Mac MIDI through the font (`remap_mac(true)`) | Mac samples, else synthesized | the sampler (below) |
+| Mac only | no bank: the sampler (below); without MACSND.DAT a WARN and the invented jingles of `synth.rs` | Mac MIDI through the font | Mac samples, else synthesized | the sampler |
 
 The log says where the bank came from (`audio: AdLib bank ... from <path>`) or why there is none. The Mac data's own
 PRINCE.DAT (made by the converter) has no resource 1, and the virtual Mac folder hides nothing of the DOS folder.
+
+#### The Mac sampler (`sampler.rs`)
+
+The Mac cues use programs 0..27 = the game's 28 sampled instruments (`INST` resources). `Mac::instruments()` reads them from the
+user's disk image at run time (each INST names its `snd ` sample, not always 6000 + n: several share one, 12 and 25 are
+empty; the `snd ` header gives rate, loop points and base note) and `MACSND.DAT` (resource 10000 + n: rate, loop start / end,
+root key, base note, 8-bit samples) hands them to the app through the VFS. Nothing is embedded.
+
+`Sampler::render` plays an unmapped Mac `Smf` (no `remap_mac`) offline into a mono 44.1 kHz clip of exactly the SMF length (so
+`busy`, the death counter and the cutscene waits follow the file as with the OPL path): a note plays its sample at
+2^((key - root) / 12) with Catmull-Rom interpolation, a 3 ms attack, the loop between the header's loop points while the note is
+held, then an 80 ms release; a sample without a loop plays out its own decay (note-off ignored). Velocity gain, DC removed and
+peak 1 per instrument, tanh soft limiter, peak 0.35 like the other renderers, 16 voices (oldest released, else oldest, is
+stolen; the cues reach 9). The root key is the INST's, or the sample's base note when the INST has none (INFERRED as the Mac
+player's rule: measured sample pitch minus root is whole octaves for the reliable instruments).
+
+Deviation from "as written" (OBSERVED): with that rule 136 of the Bass's 589 notes and 81 of the DX Bass's 525 would sound below
+MIDI 24 (under 33 Hz). `sampler::fold_up` moves such a note up whole octaves to MIDI 24 at the lowest; everything else plays as
+written. It suggests the Mac player does not play those keys literally; no listening has confirmed either reading.
+
+When it is used: set `sound` to "mac" (menu: "Mac samples", only with the Mac data source), or with the Mac source and no DOS
+bank found in "adlib" / "synth" (log: `audio: no DOS AdLib bank found, the music plays through the Mac sampler`). With a DOS bank
+those two sets keep the AdLib path. DOS data: "mac" behaves as "adlib". Measured: all 22 cues (347 s) render in 0.34 s, 61 MB
+of clips at 44.1 kHz.
 
 ## 5. "A sound is playing": death counter and level end
 
