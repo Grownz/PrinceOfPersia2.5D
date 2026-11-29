@@ -203,13 +203,14 @@ fn keys_text(k: Keys) -> String {
     [(k.left, 'L'), (k.right, 'R'), (k.up, 'U'), (k.down, 'D'), (k.shift, 'S')].iter().map(|&(on, c)| if on { c } else { '-' }).collect()
 }
 
-/// Material of one sprite image. `kind` 255 = KID.DAT, otherwise the guard-type file; `shadow` tints it dark (the prince's shadow).
+/// Material of one sprite image and its size in DOS px (the Mac art at its own 2x resolution, half its pixels). `kind` 255 =
+/// KID.DAT, 254 = the swords, otherwise the guard-type file; `shadow` tints it dark (the prince's shadow).
 fn material_for(a: &mut KidAssets, imgs: &mut Assets<Image>, mats: &mut Assets<StandardMaterial>, kind: u8, n: u8, shadow: bool, pal_palace: bool, colour: u8) -> Option<(Handle<StandardMaterial>, f32, f32)> {
     let key = (kind, n, shadow, pal_palace, colour);
     if let Some(c) = a.cache.get(&key) {
         return Some(c.clone());
     }
-    let (im, pal) = decoded(a, kind, n, pal_palace, colour)?;
+    let (im, pal) = decoded(a, kind, n, pal_palace, colour, true)?;
     let mut rgba = Vec::with_capacity(im.pixels.len() * 4);
     for &p in &im.pixels {
         let c = rgb(&pal, p, shadow);
@@ -218,7 +219,8 @@ fn material_for(a: &mut KidAssets, imgs: &mut Assets<Image>, mats: &mut Assets<S
     let mut img = Image::new(Extent3d { width: im.width as u32, height: im.height as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
     img.sampler = ImageSampler::nearest();
     let mat = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, alpha_mode: AlphaMode::Mask(0.5), cull_mode: None, double_sided: true, ..default() });
-    let entry = (mat, im.width as f32, im.height as f32);
+    let (w, h) = im.dos_size();
+    let entry = (mat, w, h);
     a.cache.insert(key, entry.clone());
     Some(entry)
 }
@@ -236,7 +238,7 @@ fn voxel_for(a: &mut KidAssets, meshes: &mut Assets<Mesh>, kind: u8, n: u8, shad
     if let Some(m) = a.vcache.get(&key) {
         return m.clone();
     }
-    let m = decoded(a, kind, n, pal_palace, colour).map(|(im, pal)| {
+    let m = decoded(a, kind, n, pal_palace, colour, false).map(|(im, pal)| {
         // the profile's colour regions come from the untinted palette (the shadow's dark tint would merge them)
         let model = posed_model(&im, &pal, mirrored, hang);
         let smooth = a.smooth;
@@ -283,7 +285,8 @@ fn bloody(im: &mut image::Image, pal: &mut Vec<[u8; 3]>, level: u8) {
 }
 
 /// The decoded image and its palette (see `material_for`).
-fn decoded(a: &KidAssets, kind: u8, n: u8, pal_palace: bool, colour: u8) -> Option<(image::Image, Vec<[u8; 3]>)> {
+/// (`native`: at its own resolution, the Mac art at 2x via `image::decode_native`; else at the DOS size, for the voxel figures)
+fn decoded(a: &KidAssets, kind: u8, n: u8, pal_palace: bool, colour: u8, native: bool) -> Option<(image::Image, Vec<[u8; 3]>)> {
     let coloured: Vec<[u8; 3]>;
     let (dat, pal) = if kind == 254 {
         (&a.pdat, &a.sword_pal)
@@ -302,7 +305,8 @@ fn decoded(a: &KidAssets, kind: u8, n: u8, pal_palace: bool, colour: u8) -> Opti
             (a.gdats.get(kind as usize)?, a.gpals.get(pi)?)
         }
     };
-    let mut im = image::decode(dat.get(match kind { 255 => 401, 254 => 701, _ => 751 } + n as u16)?)?;
+    let res = dat.get(match kind { 255 => 401, 254 => 701, _ => 751 } + n as u16)?;
+    let mut im = if native { image::decode_native(res)? } else { image::decode(res)? };
     let mut pal = pal.clone();
     if kind == 254 && colour > 0 {
         bloody(&mut im, &mut pal, colour);
@@ -512,18 +516,21 @@ fn draw_char(
     };
     *vis = Visibility::Inherited;
     let (sw, sh) = (w / 32.0, h * crate::room::TILE_H / TILE_H_PX as f32);
+    // the anchor comes from the logic size (DOS px, as Snap::of); a 2x image of odd size is half a DOS px smaller than that
+    let (lh, lw) = env.size_of(&f);
+    let (lw, lh) = (lw as f32 / 32.0, lh as f32 * crate::room::TILE_H / TILE_H_PX as f32);
     let cur = Snap::of(k, &env);
     let mut c = if smooth && lerps(&prev, &cur) { prev.pos.lerp(cur.pos, alpha) } else { cur.pos };
     if k.is_dead() && vx.on {
         // the lying sprite reaches a few rows below the floor line (the 2D painter lets it overlap the slab's front face); in 3D
         // those voxels would sink into the slab, so the body is lifted until its lowest row rests on the floor
-        c.y += (crate::blood::floor_of(k.y) - (c.y - sh / 2.0)).max(0.0);
+        c.y += (crate::blood::floor_of(k.y) - (c.y - lh / 2.0)).max(0.0);
     }
-    let p = Vec2::new(if k.facing_left { c.x - sw / 2.0 } else { c.x + sw / 2.0 }, c.y - sh / 2.0); // the anchor
+    let p = Vec2::new(if k.facing_left { c.x - lw / 2.0 } else { c.x + lw / 2.0 }, c.y - lh / 2.0); // the anchor
     // facing left: p.x is the left edge, image as stored; facing right: p.x is the right edge and the image is mirrored
     let (cx, flip) = if k.facing_left { (p.x + sw / 2.0, 1.0) } else { (p.x - sw / 2.0, -1.0) };
     let vz = settle_z(&mut a.voxel_zs[slot], k.frame, k.action, dt);
-    let hang = hang_of(k.frame, h as i32, f.dy as i32);
+    let hang = hang_of(k.frame, env.size_of(&f).0 as i32, f.dy as i32);
     show(a, vx, key, !k.facing_left, m, Vec3::new(cx, p.y + sh / 2.0, if on_stairs(k.frame) { STAIRS_Z } else { 0.6 }), Vec2::new(flip * sw, sh), vz, hang, t, mat, mesh);
     // hit flash (voxel only): hp_delta stays negative until the next logic tick clears it
     if k.hp_delta < 0 && mat.0 == a.voxel_mat {
@@ -959,7 +966,7 @@ mod tests {
         let px = 1.0 / 32.0;
         for frame in (78u8..=99).chain(135..=149) {
             let fr = a.data.frames[frame as usize];
-            let Some((im, pal)) = decoded(&a, 255, fr.image, false, 0) else { continue };
+            let Some((im, pal)) = decoded(&a, 255, fr.image, false, 0, false) else { continue };
             let (h, dy) = (im.height as i32, fr.dy as i32);
             let (line, hang) = (ledge_rows(frame, h, dy), hang_of(frame, h, dy));
             let vz = voxel_z(frame, if frame < 100 { 2 } else { 1 });
@@ -1003,7 +1010,7 @@ mod tests {
         }
         let a = KidAssets::load(&dir);
         let fr = a.data.frames[91];
-        let Some((im, _)) = decoded(&a, 255, fr.image, false, 0) else { return };
+        let Some((im, _)) = decoded(&a, 255, fr.image, false, 0, false) else { return };
         let top = im.pixels.iter().position(|&p| p != 0).unwrap() / im.width;
         let cols: Vec<i32> = (0..im.width).filter(|&x| im.pixels[top * im.width + x] != 0).map(|x| x as i32).collect();
         let (lo, hi) = (cols[0], *cols.last().unwrap());
