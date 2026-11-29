@@ -338,9 +338,15 @@ pub fn strip_only(s: &shapes::Shape) -> shapes::Shape {
 /// pieces 248 / 285 -36 / -50, lattice lip 1202 -17, palace pillar 295 -9, in 2x px). Those columns are put back, so the images
 /// stand where the DOS draw positions expect them instead of up to 25 px to the left. A positive dx (a Mac piece reaching left of
 /// the draw position: exit frames, 1 to 6 px of 2x art) cannot be put into an image and is ignored, and so is the Mac's whole exit
-/// door 233 (dx -11 / -9), which room.rs centres in the doorway by its width. Palace 244 / 245 keep their strip only.
+/// door 233 (dx -11 / -9), which room.rs centres in the doorway by its width. Palace 244 / 245 keep their strip only, 244 with 8 empty rows below so its band lines up with 245's.
 pub fn tile_shape(block: i16, slot: usize, s: &shapes::Shape) -> shapes::Shape {
-    let s = if block == 2200 && PALACE_STRIP_SLOTS.contains(&slot) { strip_only(s) } else { s.clone() };
+    let mut s = if block == 2200 && PALACE_STRIP_SLOTS.contains(&slot) { strip_only(s) } else { s.clone() };
+    // 245's pointed middle strip ends 8 rows under its band; the images are bottom-anchored, so 244 gets the same 8 empty rows and
+    // the two bands (and their ornament rows) line up
+    if block == 2200 && slot == 44 {
+        s.px.resize((s.h + 8) * s.w, None);
+        s.h += 8;
+    }
     let pad = if slot == 33 && block != 2360 { 0 } else { (-s.dx).max(0) as usize };
     let w = s.w + pad;
     let px = s.px.chunks(s.w.max(1)).flat_map(|r| std::iter::repeat_n(None, pad).chain(r.iter().copied())).collect();

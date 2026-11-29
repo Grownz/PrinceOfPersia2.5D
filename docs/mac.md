@@ -99,7 +99,9 @@ apart from the listed redraws):
 - Palace 244 / 245 (the lattice strip the original draws right of a floor, 20 px up, `tiles::back_decor`): on the Mac each is the strip
   and, after a gap, the floor's sloped right piece (64 x 87 / 64 x 95, anchored at the floor line); drawn by the DOS rule the floor piece
   hung under the strip as a red triangle on the back wall. Only the rows above the first empty one are kept (`strip_only`: 32 x 10 /
-  32 x 18 DOS px, the size of the Mac's 324 / 325). The Mac draws its strips about 10 px higher than DOS (by its dy); the DOS height is kept.
+  32 x 18 DOS px). 245 is the band (20 rows at 2x) with a point of 8 rows above and below it, 244 only the band; the images are bottom-anchored,
+  so 244 gets 8 empty rows under its band (`tile_shape`, 32 x 14) and both bands end 4 px above the image bottom: the pointed middle piece's
+  ornament rows continue the side pieces' (before, its band sat 4 px higher). The Mac draws its strips about 10 px higher than DOS (by its dy); the DOS height is kept.
 - Torch holder 346 of the palace: the Mac's lattice strip behind the rod is solid (black and dark blue across the whole width), the
   DOS one dithered. The voxel holder (`items::holder_rod`) clears the strip's colours in rows opaque across the width, so the rod is
   revolved alone instead of a 32 px disc (a dark box over the holder); like the DOS voxel holder, the strip is not drawn there. The flat

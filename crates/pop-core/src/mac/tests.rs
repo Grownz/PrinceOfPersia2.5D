@@ -220,9 +220,10 @@ fn tile_images_match_the_dos_kind() {
     let size = |d: &Dat, id: u16| d.get(id).and_then(crate::image::decode).filter(|i| !i.pixels.is_empty()).map(|i| (i.width as i32, i.height as i32));
     let palace = Dat::from_bytes(f["VPALACE.DAT"].clone()).unwrap();
     let dungeon = Dat::from_bytes(f["VDUNGEON.DAT"].clone()).unwrap();
-    // the strip only: 64 x 20 / 64 x 36 rows at 2x, as the strip images 324 / 325 (DOS 32 x 14 / 32 x 17)
-    assert_eq!((size(&palace, 244), size(&palace, 245)), (Some((32, 10)), Some((32, 18))));
-    assert_eq!((size(&palace, 244), size(&palace, 245)), (size(&palace, 324), size(&palace, 325)));
+    // the strip only: 64 x 28 / 64 x 36 rows at 2x (DOS 32 x 14 / 32 x 17)
+    assert_eq!((size(&palace, 244), size(&palace, 245)), (Some((32, 14)), Some((32, 18))));
+    // both end 4 px under the band (244 padded), so the pointed middle strip's band lines up with the side strip's
+    assert_eq!(size(&palace, 245), size(&palace, 325));
     // offsets put back: torch holder rod at x 15 of 32 (DOS), spike frame 1328 starts 9 px in, door post piece 285 25 px in
     assert_eq!(size(&dungeon, 346).map(|s| s.0), Some(22));
     let rod = crate::image::decode(dungeon.get(346).unwrap()).unwrap();
