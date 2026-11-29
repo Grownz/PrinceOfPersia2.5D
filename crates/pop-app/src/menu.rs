@@ -164,7 +164,7 @@ pub const OPTS: [Opt; 26] = [
     Opt { key: "external_terminal", label: "External Terminal", values: ON_OFF, live: true, tab: Tab::Video, ctl: Ctl::Checkbox },
     Opt { key: "volume", label: "Volume", values: &[], live: true, tab: Tab::Audio, ctl: PERCENT },
     Opt { key: "muted", label: "Mute", values: ON_OFF, live: true, tab: Tab::Audio, ctl: Ctl::Checkbox },
-    Opt { key: "sound", label: "Sound set", values: &["synth", "original", "adlib", "soundfont"], live: true, tab: Tab::Audio, ctl: Ctl::Dropdown },
+    Opt { key: "sound", label: "Sound set", values: &["synth", "original", "adlib", "soundfont", "mac"], live: true, tab: Tab::Audio, ctl: Ctl::Dropdown },
     Opt { key: "soundfont", label: "SoundFont", values: &["musescore", "fluidr3"], live: true, tab: Tab::Audio, ctl: Ctl::Dropdown },
     Opt { key: "tile_textures", label: "Tile textures", values: &settings::TILE_TEXTURES, live: true, tab: Tab::Graphics, ctl: Ctl::Dropdown },
     Opt { key: "quick_input", label: "Quick input", values: ON_OFF, live: true, tab: Tab::Video, ctl: Ctl::Checkbox },
@@ -258,13 +258,14 @@ pub fn available(key: &str, v: &str) -> bool {
         ("data_source", v) => crate::source_found(v),
         ("soundfont", v) => crate::soundfont::index_of(v).is_some_and(crate::soundfont::available),
         ("sound", "soundfont") => (0..crate::soundfont::FONTS.len()).any(crate::soundfont::available),
+        ("sound", "mac") => pop_core::vfs::mounted().is_some(), // the Mac's own instruments: only with the Mac data source
         _ => true,
     }
 }
 
 /// A drop-down entry: the value, with a note when it cannot be picked yet.
 pub fn entry_label(key: &str, v: &str) -> String {
-    if available(key, v) { shown(key, v) } else { format!("{} (not installed)", shown(key, v)) }
+    if available(key, v) { shown(key, v) } else if (key, v) == ("sound", "mac") { "Mac samples (needs the Mac data)".into() } else { format!("{} (not installed)", shown(key, v)) }
 }
 
 /// What a value looks like in the menu.
@@ -273,6 +274,7 @@ pub fn shown(key: &str, v: &str) -> String {
         ("volume", v) => format!("{}%", (v.parse::<f32>().unwrap_or(0.0) * 100.0).round()),
         ("data_source", "pc") => "PC (DOS)".into(),
         ("data_source", "mac") => "Macintosh".into(),
+        ("sound", "mac") => "Mac samples".into(),
         ("data_source", _) => if pop_core::vfs::mounted().is_some() { "Macintosh" } else { "PC (DOS)" }.into(), // not chosen: the one found
         ("soundfont", v) => crate::soundfont::index_of(v).map_or(v.into(), |i| crate::soundfont::FONTS[i].name.into()),
         (_, "true") => "on".into(),

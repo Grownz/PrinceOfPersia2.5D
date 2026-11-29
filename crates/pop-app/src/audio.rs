@@ -113,21 +113,32 @@ fn find_bank(dir: &str) -> Option<(pop_core::adlib::Bank, std::path::PathBuf)> {
 
 /// Renders every clip of sound set `mode` (the OPL / SoundFont renders take a second or more).
 fn render_clips(mode: &str, soundfont: &str) -> Vec<Option<(Pcm, u32)>> {
+    // "mac" (Mac samples) needs the Mac data source; with DOS data it is the adlib set
+    let mac_src = pop_core::vfs::mounted().is_some();
+    let mode = if mode == "mac" && !mac_src { "adlib" } else { mode };
     // soundfont: the downloaded SoundFont plays the music; without a usable file it falls back to adlib (log line)
     let sf = (mode == "soundfont").then(|| load_soundfont(soundfont)).flatten();
     let adlib = mode == "adlib" || (mode == "soundfont" && sf.is_none()); // original effects + MIDI through the AdLib driver and an OPL2 emulator
-    let orig = adlib || sf.is_some() || mode == "original";
+    let orig = adlib || sf.is_some() || mode == "original" || mode == "mac";
     let dir = crate::data_dir();
     let dats: Vec<Dat> = if orig { ["DIGISND1", "DIGISND2", "DIGISND3", "IBM_SND1", "IBM_SND2"].iter().filter_map(|f| Dat::open(format!("{dir}/{f}.DAT")).ok()).collect() } else { vec![] };
     // every set but `original` plays the real melodies from the MIDI files (the synth set's own phrases were invented, docs/audio.md 6.7)
     let opl_music = sf.is_none() && mode != "original";
     let midi: Vec<Dat> = if opl_music || sf.is_some() { ["MIDISND1", "MIDISND2"].iter().filter_map(|f| Dat::open(format!("{dir}/{f}.DAT")).ok()).collect() } else { vec![] };
-    let bank = opl_music.then(|| find_bank(&dir)).flatten();
-    if opl_music {
+    let bank = (opl_music && mode != "mac").then(|| find_bank(&dir)).flatten();
+    // Mac data: the Mac samples set, and adlib / synth when no DOS bank is found, play the cues with the Mac's own instruments
+    let sampler = (opl_music && mac_src && bank.is_none()).then(|| crate::sampler::load(&dir)).flatten();
+    if opl_music && mode != "mac" {
         match &bank {
             Some((_, from)) => info!("audio: AdLib bank (PRINCE.DAT resource 1) from {}", from.display()),
-            None if pop_core::vfs::mounted().is_some() => warn!("no AdLib bank (PRINCE.DAT resource 1) found: the Mac data has none and no DOS data folder was found, so music falls back to the built-in effects and jingles (add the DOS files, docs/mac.md)"),
+            None if sampler.is_some() => info!("audio: no DOS AdLib bank found, the music plays through the Mac sampler (the Mac's own instruments)"),
+            None if mac_src => warn!("no AdLib bank (PRINCE.DAT resource 1) found and no Mac instruments: music falls back to the built-in effects and jingles (docs/mac.md)"),
             None => warn!("no AdLib bank (PRINCE.DAT resource 1) found in {dir}: music falls back to the original/synthesized effects"),
+        }
+    } else if mode == "mac" {
+        match &sampler {
+            Some(_) => info!("audio: Mac samples set, the music plays through the Mac sampler (MACSND.DAT)"),
+            None => warn!("Mac samples set: no instruments (MACSND.DAT) found, music falls back to the built-in effects and jingles"),
         }
     }
     let bank = bank.map(|b| b.0);
@@ -139,7 +150,11 @@ fn render_clips(mode: &str, soundfont: &str) -> Vec<Option<(Pcm, u32)>> {
             let music = match (&sf, &bank) {
                 (Some(f), _) => smf(true).map(|(m, mac)| Pcm { rate: crate::music::SF_RATE, samples: crate::music::render_sf(&m, f, crate::music::SF_RATE, mac).into() }),
                 (None, Some(b)) => smf(false).map(|(m, _)| Pcm { rate: crate::music::RATE, samples: crate::music::render_opl(&m, b).into() }),
-                _ => None,
+                _ => sampler.as_ref().and_then(|s| {
+                    // the Mac cues as they are: their programs are the instruments, no remap
+                    let m = pop_core::midi::Smf::parse(midi.iter().find_map(|d| d.get(10000 + id as u16))?.get(1..)?)?;
+                    Some(Pcm { rate: crate::sampler::RATE, samples: s.render(&m, crate::sampler::RATE).into() })
+                }),
             };
             let pcm = music.or_else(|| orig.then(|| original(&dats, id)).flatten()).or_else(|| crate::synth::sound(id).map(|v| Pcm { rate: crate::synth::RATE, samples: v.into() }))?;
             let steps = (pcm.samples.len() as u64 * pop_core::sim::STEP_HZ as u64).div_ceil(pcm.rate as u64) as u32;

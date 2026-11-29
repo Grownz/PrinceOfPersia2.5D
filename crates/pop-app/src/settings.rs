@@ -13,7 +13,7 @@ pub struct Settings {
     pub height: u32,
     pub volume: f32,
     pub muted: bool,
-    /// "synth", "original", "adlib" (original effects, music through the AdLib driver + OPL2 emulation) or "soundfont" (POP_SOUND overrides)
+    /// "synth", "original", "adlib" (original effects, music through the AdLib driver + OPL2 emulation) "soundfont", or "mac" (Mac data source: the music through the Mac's own samples; adlib / synth fall back to it without a DOS bank) (POP_SOUND overrides)
     pub sound: String,
     /// sound = "soundfont": which downloaded SoundFont plays the music ("musescore" or "fluidr3", Settings > SoundFonts)
     pub soundfont: String,
