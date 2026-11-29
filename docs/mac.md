@@ -183,7 +183,10 @@ default palette. Colour 0 for the fat guard and Jaffar is not traced. Test `guar
 - Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: with
   a DOS copy found as well (POP_DATA, Original_data, data_path) the "adlib" and "synth" sets play the Mac MIDI through it;
   Mac only: no OPL music, the Mac sampler plays the music instead: the "mac" set "Mac samples", and "adlib" / "synth" fall back to it; the "soundfont" set plays it too), PC-speaker sounds (IBM_SND1/2), the DOS
-  tile images without a Mac slot (dungeon 232, 234, 350, 351, 371..377; palace 232, 234, 350, 351. 232, 350 and 351 are unreferenced in DOS too; 371..377 are the dungeon's wall joint and crack marks, never drawn on the Mac; 234 is the exit door's bottom slice, see the next point), PV.DAT 980/981,
+  tile images without a Mac slot (dungeon 232, 234, 350, 351, 371..377; palace 232, 234, 350, 351. 232, 350 and 351 are unreferenced in DOS too; 371..377 are the dungeon's wall joint and crack marks, never drawn on the Mac: none are needed, the Mac's wall faces
+  364..370 (64 x 120 at 2x) are drawn as whole stone walls, three staggered courses with their vertical joints and the stones' cracks and
+  pits painted in, where the DOS faces are plain courses without vertical joints that `dungeon_wall_marks` completes per tile (contact
+  sheet and level 1 screenshots compared); DOS joints on top would double the Mac's; 234 is the exit door's bottom slice, see the next point), PV.DAT 980/981,
   PRINCE.DAT 2, the cutscene palettes as separate resources (all Mac art uses clut 2000), the BW and LC packs (only COLOR
   is converted).
 - Exit door: on the Mac tile image 233 is the whole door (32 x 54 dungeon, 35 x 55 palace) and 234 does not exist, so `room.rs` / `items.rs`
