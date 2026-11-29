@@ -79,8 +79,36 @@ row). All 820 colour shapes decode. Pixels index clut 2000 (201 entries).
 
 Block -> DOS ids: 400 -> KID.DAT 400+i; 1750/2750/3750/4750/5750 -> GUARD/SKEL/FAT/SHADOW/VIZIER 750+i; 150 -> PRINCE.DAT
 150+i (torch flames, sword gleam, potions, sparkles); 700 -> PRINCE.DAT 700+i (swords, index pairing verified: slots 1..34 = DOS 701..734; the blade angle differs by 12.6 degrees on average at shift 0, 19..25 degrees at the other shifts); 40/50 ->
-TITLE.DAT; 800/850/900/950/960 -> PV.DAT; 1200 / 2200 (dungeon / palace tiles) -> 200+i and 1200+i (measured: the slots
-match the DOS images at both bases by size ratio 2.0); 1360 / 2360 -> 360+i.
+TITLE.DAT; 800/850/900/950/960 -> PV.DAT; 1200 / 2200 (dungeon / palace tiles) -> 200+i or 1200+i, the one base the DOS sets
+use for record value i (`mac::tile_id`: 1200 + i for 1..=31, 75..=83, 86..=91, 101..=123, 127..=143, else 200 + i; measured: the
+slots match the DOS images at both bases by size ratio 2.0); 1360 / 2360 -> 360+i. Before, every slot was stored under both bases;
+`tiles::resolve` (1200 + v first) then took 1295 / 1249 for the pillar and the door post, which have no voxel model (`COLUMN_IDS`
+holds 295 / 249), so they were drawn as flat boxes whose squeezed side faces stood as a thin second rod beside every pillar and post.
+
+Tile shapes (blocks 1200, 2200, 1360, 2360) are brought into the DOS image's frame before halving (`mac::tile_shape`), checked
+side by side against every DOS image of VDUNGEON / VPALACE (contact sheets) and in all rooms of the palace levels 4, 5, 6, 10, 11, 14
+and the dungeon levels 1, 7, 12; test `tile_images_match_the_dos_kind` (every image the DOS files have is the DOS size within 4 px,
+apart from the listed redraws):
+
+- Left margin: a DOS tile image carries its offset from the draw position as transparent columns on its left; the Mac trims them
+  and keeps the offset as a negative header dx (the Mac draws at x - dx). Those -dx columns (2x px) are put back: spike frames
+  1328..1343 (-18..-14), the dungeon torch holder 346 (-21: the rod at x 15 as on DOS, not 10 px left of its flame), door post pieces
+  248 / 285 (-36 / -50), the lattice lip 1202 (-17), the palace pillar 295 (-9), the gate pieces 256..267 (-4), the palace speckle
+  strips 363..365, 367, 369, 373, 376 (-15..-5). A positive dx (exit frames 237 / 238 / 240, 1 to 6 px; columns 289 / 295 of the
+  dungeon, 1 to 3 px) would need a crop and is ignored, and so is the exit door 233 (dx -11 / -9), which room.rs centres in the doorway.
+- Palace 244 / 245 (the lattice strip the original draws right of a floor, 20 px up, `tiles::back_decor`): on the Mac each is the strip
+  and, after a gap, the floor's sloped right piece (64 x 87 / 64 x 95, anchored at the floor line); drawn by the DOS rule the floor piece
+  hung under the strip as a red triangle on the back wall. Only the rows above the first empty one are kept (`strip_only`: 32 x 10 /
+  32 x 18 DOS px, the size of the Mac's 324 / 325). The Mac draws its strips about 10 px higher than DOS (by its dy); the DOS height is kept.
+- Torch holder 346 of the palace: the Mac's lattice strip behind the rod is solid (black and dark blue across the whole width), the
+  DOS one dithered. The voxel holder (`items::holder_rod`) clears the strip's colours in rows opaque across the width, so the rod is
+  revolved alone instead of a 32 px disc (a dark box over the holder); like the DOS voxel holder, the strip is not drawn there. The flat
+  holder draws the whole image as before. The DOS image has no such row and comes back unchanged.
+- Kept as Mac art (same thing, other drawing): the dungeon exit's frame and lintel (brick posts, a skull with a sign over the door,
+  238 / 240), the black arch openings and balcony skies (1203..1206, 1210 / 1212) where DOS has a blue dither, the solid band pieces
+  324 / 325 / 345 and the band ends at the right edge of 239, 247, 1212, 1280, 1287 (DOS: a few dithered dots), the chomper's open
+  frames 1303..1305 (lower jaw only, the upper teeth are 1311..1313 on both), the red blood 1314..1323 and the dark stairs panel 299
+  (neither drawn by the remake), 284 (unused).
 
 The colour art is drawn at twice the DOS size. The converter halves every shape (2x2 cell -> the most common opaque index
 when at least two are opaque) and stores it as an 8-bit image (flags `0x7000`, `image::decode` bpp 8) with a 256-entry 8-bit

@@ -17,7 +17,8 @@ pub(crate) fn open_or_skip() -> Option<&'static Mac> {
 }
 
 fn dos(f: &str) -> Option<Dat> {
-    Dat::open(format!("{}/../../Original_data/{f}", env!("CARGO_MANIFEST_DIR"))).ok()
+    let dir = std::env::var("POP_DATA").unwrap_or_else(|_| format!("{}/../../Original_data", env!("CARGO_MANIFEST_DIR")));
+    Dat::open(format!("{dir}/{f}")).ok()
 }
 
 #[test]
@@ -207,3 +208,46 @@ fn chamber_ids_exist_with_dos_sizes() {
         }
     }
 }
+
+/// The tile mapping (docs/mac.md "Graphics"): every VDUNGEON / VPALACE image the DOS files have comes from the Mac slot of the same
+/// kind, so its size is the DOS size within 4 px, apart from the listed Mac redraws. Pins the two fixes: palace 244 / 245 are the
+/// lattice strip alone (no floor piece under it), and the left offset (negative dx) is put back (spike frames, torch holder,
+/// door post pieces, lattice lip would be up to 25 px narrower and stand to the left).
+#[test]
+fn tile_images_match_the_dos_kind() {
+    let Some(m) = open_or_skip() else { return };
+    let f = m.files();
+    let size = |d: &Dat, id: u16| d.get(id).and_then(crate::image::decode).filter(|i| !i.pixels.is_empty()).map(|i| (i.width as i32, i.height as i32));
+    let palace = Dat::from_bytes(f["VPALACE.DAT"].clone()).unwrap();
+    let dungeon = Dat::from_bytes(f["VDUNGEON.DAT"].clone()).unwrap();
+    // the strip only: 64 x 20 / 64 x 36 rows at 2x, as the strip images 324 / 325 (DOS 32 x 14 / 32 x 17)
+    assert_eq!((size(&palace, 244), size(&palace, 245)), (Some((32, 10)), Some((32, 18))));
+    assert_eq!((size(&palace, 244), size(&palace, 245)), (size(&palace, 324), size(&palace, 325)));
+    // offsets put back: torch holder rod at x 15 of 32 (DOS), spike frame 1328 starts 9 px in, door post piece 285 25 px in
+    assert_eq!(size(&dungeon, 346).map(|s| s.0), Some(22));
+    let rod = crate::image::decode(dungeon.get(346).unwrap()).unwrap();
+    assert!((0..rod.width).filter(|&x| (0..rod.height).any(|y| rod.pixels[y * rod.width + x] != 0)).min() >= Some(10), "holder padded on the left");
+    // Mac redraws of another size (same thing, other drawing): exit door (one image, 234 absent), lintels, stairs, the dungeon holder,
+    // the dungeon's wall marks 245 / 324 / 325 and window 326, the chomper's open frames (lower jaw only), its blood (1314..1323) and
+    // the unused 284 / 299 (299 and 1314..1323 are not drawn)
+    let redrawn: &[(&str, &[u16])] = &[
+        ("VDUNGEON", &[233, 238, 240, 245, 299, 324, 325, 326, 344, 346, 1314, 1315, 1316, 1317, 1318, 1319, 1320, 1321, 1322, 1323]),
+        ("VPALACE", &[233, 238, 240, 284, 299, 326, 344, 1303, 1304, 1305, 1314, 1315, 1316, 1317, 1318, 1319, 1320, 1321, 1322, 1323]),
+    ];
+    for (name, mac, skip) in [("VDUNGEON", &dungeon, redrawn[0].1), ("VPALACE", &palace, redrawn[1].1)] {
+        let Some(d) = dos(&format!("{name}.DAT")) else { return eprintln!("skipping the DOS comparison: no Original_data") };
+        // one base per slot, the DOS one: no Mac image under the base the DOS set does not use (1295 beside 295 made the pillar a flat box)
+        for id in mac.ids().filter(|&id| (201..=1351).contains(&id) && size(mac, id).is_some()) {
+            let other = if id >= 1200 { id - 1000 } else { id + 1000 };
+            assert!(size(&d, other).is_none(), "{name}: Mac {id}, DOS has it as {other}");
+        }
+        let mut n = 0;
+        for id in d.ids().filter(|id| !skip.contains(id) && *id != 200 && *id != 360) {
+            let (Some(a), Some(b)) = (size(&d, id), size(mac, id)) else { continue };
+            n += 1;
+            assert!((a.0 - b.0).abs() <= 4 && (a.1 - b.1).abs() <= 4, "{name} {id}: DOS {a:?} Mac {b:?}");
+        }
+        assert!(n > 90, "{name}: {n} images compared");
+    }
+}
+

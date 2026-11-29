@@ -2,6 +2,7 @@
 //! (port of the 68000 blitter, CODE 2 at 0x3A24). Pixels are clut 2000 indices; `None` = transparent.
 use super::be16;
 
+#[derive(Clone)]
 pub struct Shape {
     pub w: usize,
     pub h: usize,

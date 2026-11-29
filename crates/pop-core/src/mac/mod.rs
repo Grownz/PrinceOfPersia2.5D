@@ -246,7 +246,7 @@ impl Mac {
             ("PV.DAT", 900, &[900], &[900]),
             ("PV.DAT", 950, &[950], &[950]),
             ("PV.DAT", 960, &[950], &[]), // Chamber2: slots index-aligned with DOS 950+i (hourglass 953..959, sand 960..962)
-            // tiles: slot i is DOS 200 + i and 1200 + i (VDUNGEON / VPALACE keep the image under one of the two)
+            // tiles: slot i is DOS 200 + i or 1200 + i, the one base the DOS sets use for it (`tile_id`)
             ("VDUNGEON.DAT", 1200, &[200, 1200], &[200]),
             ("VPALACE.DAT", 2200, &[200, 1200], &[200]),
             ("VDUNGEON.DAT", 1360, &[360], &[360]),
@@ -259,6 +259,8 @@ impl Mac {
             }
             for (i, s) in blocks.get(&block).into_iter().flatten().enumerate() {
                 let Some(s) = s else { continue };
+                let tile;
+                let s = if [1200, 2200, 1360].contains(&block) { tile = tile_shape(block, i, s); &tile } else { s };
                 let (mut h, mut full) = (halve(s), s.px.clone());
                 if block == 150 {
                     // flames, gleam, potions and sparkles stand on black, which the Mac blits as see-through (OR mode, INFERRED);
@@ -268,13 +270,17 @@ impl Mac {
                     }
                 }
                 let img = image8(&h, Some(&shapes::Shape { px: full, ..*s }));
-                for &b in bases {
-                    f.entry(b + i as u16).or_insert_with(|| img.clone());
+                if bases.len() == 2 {
+                    f.entry(tile_id(i)).or_insert(img);
+                } else {
+                    for &b in bases {
+                        f.entry(b + i as u16).or_insert_with(|| img.clone());
+                    }
                 }
             }
         }
         // the palace's wall blocks, and the guard palettes (dungeon / palace) and colours
-        let pb: Vec<_> = blocks.get(&2360).into_iter().flatten().enumerate().filter_map(|(i, s)| { let s = s.as_ref()?; Some((360 + i as u16, image8(&halve(s), Some(s)))) }).collect();
+        let pb: Vec<_> = blocks.get(&2360).into_iter().flatten().enumerate().filter_map(|(i, s)| { let s = tile_shape(2360, i, s.as_ref()?); Some((360 + i as u16, image8(&halve(&s), Some(&s)))) }).collect();
         let vp = files.entry("VPALACE.DAT").or_default();
         vp.insert(360, pal.clone());
         vp.extend(pb);
@@ -303,6 +309,43 @@ impl Mac {
 }
 
 pub const GUARD_COLOUR_AT: usize = 105;
+
+/// DOS resource id of tile slot `i` (blocks 1200 / 2200): the DOS VDUNGEON / VPALACE keep each record value under one base only,
+/// 1200 + i for 1..=31 (palace arches, balconies, lattices; dungeon skeleton 1230 / 1231), 75..=83 and 86..=91 (mirror, tapestries, big pillar),
+/// 101..=123 (chomper and its blood) and 127..=143 (spikes), else 200 + i. Putting every slot under both bases made `tiles::resolve`
+/// (1200 + v first) pick 1295 / 1249 for the pillar and the door post, which have no voxel model (`items::COLUMN_IDS` holds
+/// 295 / 249): they were drawn as flat boxes whose side faces showed as a second thin rod beside every pillar and post.
+pub fn tile_id(i: usize) -> u16 {
+    let high = matches!(i, 1..=31 | 75..=83 | 86..=91 | 101..=123 | 127..=143);
+    i as u16 + if high { 1200 } else { 200 }
+}
+
+/// Palace slots 44 / 45 (VPALACE 244 / 245, the lattice strip the original draws right of a floor, 20 px up: `tiles::back_decor`).
+/// On the Mac each is the strip with the floor's sloped right piece below it (64 x 87 / 64 x 95, anchored at the floor line like a
+/// floor piece); drawn by the DOS rule the floor piece hung under the strip as a red triangle on the back wall. Only the strip is
+/// kept, the DOS image's kind (32 x 14 / 32 x 17 there).
+pub const PALACE_STRIP_SLOTS: [usize; 2] = [44, 45];
+
+/// The rows of a shape above its first fully transparent row (the whole shape when there is none).
+pub fn strip_only(s: &shapes::Shape) -> shapes::Shape {
+    let h = (1..s.h).find(|&y| s.px[y * s.w..][..s.w].iter().all(Option::is_none)).unwrap_or(s.h);
+    shapes::Shape { h, px: s.px[..h * s.w].to_vec(), ..*s }
+}
+
+/// A tile shape (blocks 1200 / 2200 / 1360 / 2360) in the DOS image's frame. The DOS tile images carry their offset from the draw
+/// position as transparent columns on the left (a spike frame starts 9 px in, the torch holder's rod stands at x 15 of 32); the Mac
+/// trims them and stores the offset as a negative header dx (the Mac draws at x - dx: spikes -18..-14, holder -21, door post
+/// pieces 248 / 285 -36 / -50, lattice lip 1202 -17, palace pillar 295 -9, in 2x px). Those columns are put back, so the images
+/// stand where the DOS draw positions expect them instead of up to 25 px to the left. A positive dx (a Mac piece reaching left of
+/// the draw position: exit frames, 1 to 6 px of 2x art) cannot be put into an image and is ignored, and so is the Mac's whole exit
+/// door 233 (dx -11 / -9), which room.rs centres in the doorway by its width. Palace 244 / 245 keep their strip only.
+pub fn tile_shape(block: i16, slot: usize, s: &shapes::Shape) -> shapes::Shape {
+    let s = if block == 2200 && PALACE_STRIP_SLOTS.contains(&slot) { strip_only(s) } else { s.clone() };
+    let pad = if slot == 33 && block != 2360 { 0 } else { (-s.dx).max(0) as usize };
+    let w = s.w + pad;
+    let px = s.px.chunks(s.w.max(1)).flat_map(|r| std::iter::repeat_n(None, pad).chain(r.iter().copied())).collect();
+    shapes::Shape { w, px, dx: s.dx + pad as i16, ..s }
+}
 
 /// Start of the sequence bytecode in the globals; the label table (u32 A5-relative pointers, entry 0 unused) follows it at
 /// `LABELS_AT`, then one byte per sequence (its label).

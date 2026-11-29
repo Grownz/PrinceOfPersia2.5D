@@ -245,7 +245,7 @@ fn load_objects(dat: &Dat, pal: &[[u8; 3]], meshes: &mut Assets<Mesh>) -> (Objec
     }
     // torch holder: the rod through its cup, revolved
     if let Some(im) = img(346) {
-        let (h, px, axis, _) = column_sprite(&im);
+        let (h, px, axis, _) = column_sprite(&holder_rod(&im));
         o.ids.insert(346, add(VoxelModel::revolve(im.width, h, &px, axis)));
         o.holder_axis = axis;
     }
@@ -304,6 +304,21 @@ pub struct Column {
 /// (Gate, Doortop). Their side pieces 292 / 293 / 294, 1286 / 1287 / 1289 / 1290 are 2D perspective parts of the same
 /// column (the room keeps not drawing them).
 pub const COLUMN_IDS: [u16; 4] = [295, 1288, 1291, 249];
+
+/// The torch holder 346 without the lattice strip behind its rod. The Mac's palace holder carries the strip as a solid band
+/// opaque across the whole width (the DOS one is dithered and never spans it, so the DOS image comes back unchanged), which
+/// `column_sprite` would keep as part of the rod: a disc of the full width revolved, a dark box over the holder. In those rows
+/// the colours at the band's ends (black and dark blue) are the band's and are cleared.
+pub fn holder_rod(im: &image::Image) -> image::Image {
+    let w = im.width;
+    let full: Vec<usize> = (0..im.height).filter(|&y| im.pixels[y * w..][..w].iter().all(|&p| p != 0)).collect();
+    let band: Vec<u8> = full.iter().flat_map(|&y| [im.pixels[y * w], im.pixels[y * w + w - 1]]).collect();
+    let mut out = im.clone();
+    for y in full {
+        out.pixels[y * w..][..w].iter_mut().filter(|p| band.contains(p)).for_each(|p| *p = 0);
+    }
+    out
+}
 
 /// A column image prepared for `VoxelModel::revolve`: bottom rows that reach the image's left edge are floor (the column
 /// stands on the 3D slab) and are cut; per row only the opaque run through the shaft axis is kept (stray bits beside it,
@@ -811,6 +826,12 @@ mod tests {
         px[5 * 7..].copy_from_slice(&[7, 7, 7, 7, 7, 7, 7]);
         px[3 * 7] = 8; // stray pixel, its own run
         px[3 * 7 + 1] = 0;
+        // holder: a dithered strip (DOS) stays as it is; a solid band across the width (Mac) leaves only the rod's own colours
+        let holder = |rows: &[[u8; 5]]| image::Image { width: 5, height: rows.len(), bpp: 4, pixels: rows.concat(), scale: 1 };
+        let dither = holder(&[[0, 2, 3, 2, 0], [8, 0, 3, 0, 8], [0, 8, 3, 8, 0]]);
+        assert_eq!(holder_rod(&dither).pixels, dither.pixels, "a dithered strip never spans the width: unchanged");
+        let solid = holder(&[[0, 1, 3, 1, 0], [8, 1, 3, 9, 1], [9, 8, 4, 8, 9], [0, 1, 3, 1, 0]]);
+        assert_eq!(holder_rod(&solid).pixels, [[0, 1, 3, 1, 0], [0, 0, 3, 0, 0], [0, 0, 4, 0, 0], [0, 1, 3, 1, 0]].concat(), "band colours (8, 1, 9) cleared in its rows only");
         let (h, cut, axis, dropped) = column_sprite(&image::Image { width: 7, height: 6, bpp: 4, pixels: px.clone(), scale: 1 });
         assert_eq!((h, axis), (5, 3.5), "floor row cut, axis = shaft centre");
         assert_eq!(dropped, 1);
