@@ -117,6 +117,8 @@ pub struct Flow {
     /// the picture before this phase (wipes)
     prev: Option<Pic>,
     pics: HashMap<Pic, Vec<u8>>,
+    /// canvas pixels per DOS pixel of `pics` and `screen` (`title_pics`; 0 before setup = 1)
+    k: usize,
     screen: Handle<Image>,
     drawn: Option<(Option<Pic>, Pic, u32)>,
     /// the hall of fame has entries (the attract loop shows it)
@@ -219,24 +221,29 @@ pub struct HofCell(usize, bool);
 #[derive(Component)]
 pub struct Heart(bool, u8);
 
-/// The title and story pictures, 320x200 RGBA. Title pictures (palette 50) are opaque; pages (frame 41 + a 1-bpp text page
-/// in colour 15, palette 40) keep colour 0 transparent so the chamber set shows through. Positions VERIFIED (docs 2).
-fn title_pics(dir: &str) -> Option<HashMap<Pic, Vec<u8>>> {
+/// The title and story pictures, RGBA, 320x200 times `k`: the scale of the title picture 51 (2 for the Mac art at its own
+/// 640x400, `image::decode_native`; layer positions stay in DOS px). Title pictures (palette 50) are opaque; pages (frame 41 + a
+/// 1-bpp text page in colour 15, palette 40) keep colour 0 transparent so the chamber set shows through. Positions VERIFIED (docs 2).
+fn title_pics(dir: &str) -> Option<(usize, HashMap<Pic, Vec<u8>>)> {
     let dat = Dat::open(format!("{dir}/TITLE.DAT")).ok()?;
+    let k = dat.get(51).and_then(image::decode_native).map_or(1, |im| im.scale);
+    let (cw, ch) = (320 * k, 200 * k);
     // layers: (palette, image, x, y); each image uses its own palette (the original keeps 40 and 50 in VGA rows 11 / 12)
     let compose = |layers: &[(u16, u16, usize, usize)], opaque: bool| -> Option<Vec<u8>> {
         let [r, g, b] = image::palette(dat.get(layers[0].0)?)?.first().copied().unwrap_or([0; 3]);
-        let mut px = vec![if opaque { [r, g, b, 255] } else { [0; 4] }; 320 * 200];
+        let mut px = vec![if opaque { [r, g, b, 255] } else { [0; 4] }; cw * ch];
         for &(pal_id, id, x0, y0) in layers {
             let pal = image::palette(dat.get(pal_id)?)?;
-            let im = image::decode(dat.get(id)?)?;
-            for y in 0..im.height.min(200usize.saturating_sub(y0)) {
-                for x in 0..im.width.min(320usize.saturating_sub(x0)) {
-                    let p = im.pixels[y * im.width + x];
+            let im = image::decode_native(dat.get(id)?)?;
+            let n = (k / im.scale).max(1); // a 1x layer on a 2x canvas: pixels repeated
+            let (x0, y0) = (x0 * k, y0 * k);
+            for y in 0..(im.height * n).min(ch.saturating_sub(y0)) {
+                for x in 0..(im.width * n).min(cw.saturating_sub(x0)) {
+                    let p = im.pixels[y / n * im.width + x / n];
                     if p != 0 {
                         // colour 0 is transparent; 1-bpp text pages draw in colour 15
                         let [r, g, b] = pal.get(if im.bpp == 1 { 15 } else { p as usize }).copied().unwrap_or([255, 0, 255]);
-                        px[(y0 + y) * 320 + x0 + x] = [r, g, b, 255];
+                        px[(y0 + y) * cw + x0 + x] = [r, g, b, 255];
                     }
                 }
             }
@@ -257,7 +264,7 @@ fn title_pics(dir: &str) -> Option<HashMap<Pic, Vec<u8>>> {
     }
     // show_title 0000:1B83: frame 41 and the logo 54 at (24, 24)
     m.insert(Pic::Hof, compose(&[(40, 41, 0, 0), (50, 54, 24, 24)], false)?);
-    Some(m)
+    Some((k, m))
 }
 
 fn full_screen(o: Overlay) -> impl Bundle {
@@ -272,8 +279,9 @@ fn full_screen(o: Overlay) -> impl Bundle {
 pub fn setup(mut cmds: Commands, mut imgs: ResMut<Assets<Image>>, mut f: ResMut<Flow>) {
     let font = |px: f32| TextFont::from_font_size(px);
     let gold = TextColor(Color::srgb(1.0, 0.85, 0.5));
-    let pics = title_pics(&crate::data_dir());
-    let mut img = Image::new(Extent3d { width: 320, height: 200, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 320 * 200 * 4], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    let (k, pics) = title_pics(&crate::data_dir()).map_or((1, None), |(k, m)| (k, Some(m)));
+    f.k = k;
+    let mut img = Image::new(Extent3d { width: 320 * k as u32, height: 200 * k as u32, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 320 * 200 * 4 * k * k], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
     img.sampler = ImageSampler::nearest();
     f.screen = imgs.add(img);
     let screen = f.screen.clone();
@@ -491,13 +499,16 @@ fn draw_pic(f: &mut Flow, imgs: &mut Assets<Image>) -> Option<()> {
         return Some(());
     }
     f.drawn = Some(key);
-    let black = vec![0u8; 320 * 200 * 4];
+    // the wipe advances in DOS columns; the canvas has `k` pixels per DOS pixel
+    let (k, cols) = (f.k.max(1), cols as usize * f.k.max(1));
+    let (cw, ch) = (320 * k, 200 * k);
+    let black = vec![0u8; cw * ch * 4];
     let new = f.pics.get(&pic).unwrap_or(&black);
     let old = f.prev.and_then(|p| f.pics.get(&p)).unwrap_or(&black);
     let mut out = new.clone();
-    for y in 0..200 {
-        let row = y * 320 * 4;
-        out[row + cols as usize * 4..row + 320 * 4].copy_from_slice(&old[row + cols as usize * 4..row + 320 * 4]);
+    for y in 0..ch {
+        let row = y * cw * 4;
+        out[row + cols * 4..row + cw * 4].copy_from_slice(&old[row + cols * 4..row + cw * 4]);
     }
     imgs.get_mut(&f.screen)?.data = Some(out);
     Some(())
