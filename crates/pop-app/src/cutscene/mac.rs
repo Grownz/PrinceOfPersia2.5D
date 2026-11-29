@@ -34,16 +34,21 @@ pub const FRONT_ROWS: (f32, f32) = (83.0, 200.0);
 const FRONT_BANDS: [(f32, f32, f32); 4] = [(99.0, -17.25, 17.25), (108.0, -10.0, 10.0), (120.0, -7.5, 7.5), (200.0, -5.5, 6.0)];
 /// The front piers above the capitals: x ranges (picture x 102..147 and 474..519) of lines 0..83.
 pub const PIERS: [(f32, f32); 2] = [(51.0, 74.0), (237.0, 260.0)];
-/// The two empty brass wall lamps on the far wall (x0, y0, x1, y1), left out of the mirrored copies for wide views.
-pub const CUPS: [(f32, f32, f32, f32); 2] = [(76.0, 119.0, 90.0, 139.0), (288.0, 119.0, 302.0, 139.0)];
+/// The two empty brass wall lamps on the far wall (x0, y0, x1, y1: picture px 157..171 / 581..595, rows 243..271), left out of the
+/// mirrored copies for wide views (no wider: the right one's mirrored filling would copy the window frame at px 566..571 into it).
+pub const CUPS: [(f32, f32, f32, f32); 2] = [(78.5, 121.5, 86.0, 136.0), (290.5, 121.5, 298.0, 136.0)];
+/// The arched window of the left wall with its frame (picture px 7..51, rows 176..284), left out of the mirrored copies too (the
+/// left copy would show it twice).
+const WINDOW: (f32, f32, f32, f32) = (3.0, 87.5, 26.5, 143.5);
+/// Above this line the picture's left edge is the bed (blanket, mattress, the carpet's border) and the left wall's dark foot; the
+/// floor goes on to the left there with the edge's own pixels (straight bands), below with the tiles.
+const BED_END: f32 = 183.5;
 /// The floor's perspective as painted: its tiles repeat every `TILE_PX` px on line `TILE_LINE`, every row converges on the
 /// horizon line `HORIZON` (diamonds on picture rows 300 and 381: 78.5 and 134.5 px apart). The DOS camera's horizon is line 100;
 /// the camera stays the DOS one (the actors are drawn with it), the floor mesh puts each line at the depth that camera sees it.
 pub const HORIZON: f32 = 93.6;
 const TILE_PX: f32 = 67.25;
 const TILE_LINE: f32 = 190.5;
-/// The plain floor right of the right front column (no bed, no carpet), where the sideways floor is sampled.
-const PLAIN_X: f32 = 252.5;
 
 /// A column colour (arcade, columns, piers, brass, the floor's dark lines): brown to white; the far wall is purple and black, the
 /// floor tiles pink (green close to blue).
@@ -149,21 +154,28 @@ pub fn tile_period(line: f32) -> f32 {
 }
 
 /// The floor's picture: the rows from `FLOOR_TOP` down with the columns filled in, `ext` DOS px wider on each side, where every
-/// row goes on with the plain floor of the picture's right part, repeated with that row's tile period (so the bed and the carpet do
-/// not repeat). Returns the RGBA image and its width (native px).
+/// row goes on with the tile period of the picture's period next to that edge (so the painted lines go on where they end; the
+/// carpet does not repeat), and the bed rows on the left with the edge's pixels (the bed goes on out of the view as painted instead
+/// of ending in a cut). Returns the RGBA image and its width (native px).
 pub fn floor_texture(px: &[u8], w: usize, h: usize, s: usize, ext: usize) -> (Vec<u8>, usize) {
     let y0 = (FLOOR_TOP * s as f32) as usize;
     let (e, nw) = (ext * s, w + 2 * ext * s);
     let mut out = vec![0u8; nw * (h - y0) * 4];
     for y in y0..h {
-        let p = tile_period((y as f32 + 0.5) / s as f32) * s as f32;
-        let lo = (PLAIN_X * s as f32).min(w as f32 - p.ceil()).max(0.0);
+        let line = (y as f32 + 0.5) / s as f32;
+        let p = (tile_period(line) * s as f32).min(w as f32);
         for i in 0..nw {
-            let mut x = i as f32 - e as f32;
-            if x < 0.0 || x >= w as f32 {
-                x = lo + (x - lo).rem_euclid(p);
-            }
-            let x = (x as usize).min(w - 1);
+            let x = i as isize - e as isize;
+            let x = if x < 0 && line < BED_END {
+                0
+            } else if x < 0 {
+                (x as f32 + 0.5).rem_euclid(p) as isize
+            } else if x >= w as isize {
+                (w as f32 - p + ((x - w as isize) as f32 + 0.5).rem_euclid(p)) as isize
+            } else {
+                x
+            };
+            let x = (x.max(0) as usize).min(w - 1);
             let (d, s) = (((y - y0) * nw + i) * 4, (y * w + x) * 4);
             out[d..d + 4].copy_from_slice(&px[s..s + 4]);
         }
@@ -171,8 +183,9 @@ pub fn floor_texture(px: &[u8], w: usize, h: usize, s: usize, ext: usize) -> (Ve
     (out, nw)
 }
 
-fn is_column(l: u8) -> bool {
-    l >= FRONT
+/// A column's pixel or its neighbour: the painted outline beside a silhouette is filled too (it would show next to the column).
+fn behind_column(lab: &[u8], w: usize, x: usize, y: usize) -> bool {
+    (x.saturating_sub(1)..(x + 2).min(w)).any(|x| lab[y * w + x] >= FRONT)
 }
 
 /// The far wall's picture (the rows above the floor; `px` RGBA, `lab` its labels, scale `s`): the columns filled, the arcade and the
@@ -180,7 +193,7 @@ fn is_column(l: u8) -> bool {
 pub fn wall_textures(px: &[u8], lab: &[u8], w: usize, s: usize) -> (Vec<u8>, Vec<u8>) {
     let top = (FLOOR_TOP * s as f32) as usize;
     let mut wall = px[..w * top * 4].to_vec();
-    fill(&mut wall, w, top, |x, y| is_column(lab[y * w + x]));
+    fill(&mut wall, w, top, |x, y| behind_column(lab, w, x, y));
     for (c, &l) in wall.chunks_mut(4).zip(lab) {
         if l == ARCADE || l == PIER || l == PIER + 1 {
             c[3] = 0;
@@ -189,6 +202,15 @@ pub fn wall_textures(px: &[u8], lab: &[u8], w: usize, s: usize) -> (Vec<u8>, Vec
     let mut copy = wall.clone();
     let at = |v: usize| (v as f32 + 0.5) / s as f32;
     fill(&mut copy, w, top, |x, y| CUPS.iter().any(|&(a, b, c, d)| (a..c).contains(&at(x)) && (b..d).contains(&at(y))));
+    // the window at the picture's edge: the wall right of it mirrored over it (the left of it is too narrow to mirror)
+    let (a, b, c, d) = WINDOW;
+    let (x1, rows) = ((c * s as f32) as usize, (b * s as f32) as usize..((d * s as f32) as usize).min(top));
+    for y in rows {
+        for x in (a * s as f32) as usize..x1 {
+            let (dst, src) = ((y * w + x) * 4, (y * w + 2 * x1 - 1 - x) * 4);
+            copy.copy_within(src..src + 4, dst);
+        }
+    }
     (wall, copy)
 }
 
@@ -196,7 +218,7 @@ pub fn wall_textures(px: &[u8], lab: &[u8], w: usize, s: usize) -> (Vec<u8>, Vec
 pub fn floor_filled(px: &[u8], lab: &[u8], w: usize, h: usize, s: usize) -> Vec<u8> {
     let top = (FLOOR_TOP * s as f32) as usize;
     let mut floor = px.to_vec();
-    fill(&mut floor, w, h, |x, y| y >= top && is_column(lab[y * w + x]));
+    fill(&mut floor, w, h, |x, y| y >= top && behind_column(lab, w, x, y));
     floor
 }
 
@@ -218,16 +240,26 @@ mod tests {
         assert_eq!(px.chunks(4).map(|c| c[0]).collect::<Vec<_>>(), [2, 2, 2, 3, 4, 5, 6, 7]);
     }
 
-    /// The floor gets wider by `ext` on each side; the picture's part is unchanged.
+    /// The floor gets wider by `ext` on each side; the picture's part is unchanged; beside it the bed rows repeat the left edge's pixel,
+    /// the tile rows repeat the period next to their edge.
     #[test]
     fn floor_texture_keeps_the_picture() {
-        let (w, h, s, ext) = (40usize, 160usize, 1usize, 5usize);
+        let (w, h, s, ext) = (200usize, 200usize, 1usize, 5usize);
         let px: Vec<u8> = (0..w * h).flat_map(|i| [(i % 251) as u8, 0, 0, 255]).collect();
         let (out, nw) = floor_texture(&px, w, h, s, ext);
         let y0 = FLOOR_TOP as usize;
         assert_eq!((nw, out.len()), (w + 2 * ext, nw * (h - y0) * 4));
+        let at = |y: usize, i: usize| out[((y - y0) * nw + i) * 4];
+        let src = |y: usize, x: usize| px[(y * w + x) * 4];
         for y in y0..h {
             assert_eq!(out[((y - y0) * nw + ext) * 4..((y - y0) * nw + ext + w) * 4], px[y * w * 4..(y + 1) * w * 4]);
+            let p = tile_period(y as f32 + 0.5);
+            assert_eq!(at(y, ext + w), src(y, (w as f32 - p + 0.5) as usize), "row {y}: right of the picture");
+            if (y as f32 + 0.5) < BED_END {
+                assert!((0..ext).all(|i| at(y, i) == src(y, 0)), "row {y}: bed edge");
+            } else {
+                assert_eq!(at(y, ext - 1), src(y, (p - 0.5) as usize), "row {y}: left of the picture");
+            }
         }
         assert!(tile_period(TILE_LINE) == TILE_PX && tile_period(HORIZON) == 0.0);
     }

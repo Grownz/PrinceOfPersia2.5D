@@ -112,9 +112,8 @@ Who draws at 2x (`decode_native`; positions and sizes stay in DOS px, a 2x image
   normal map from the art as it is, ns 1) instead of 4x, the same texels per DOS px (the Mac atlas is 139 MB instead of 156 MB;
   cs 4 on 2x art would be about 625 MB). Colour statistics (`mac_wall_palette`) and the exit gap use the DOS-size images, as the
   minimap does.
-- Princess chamber (`cutscene::mac_chamber`): the wall, arcade, pier and floor pieces cut from PV 951 at 640 x 400 (rects in DOS px),
-  and every cutscene sprite material (`cutscene::material`: actors, hourglass, sand, sprite flames). The voxel and flat columns are cut
-  from the DOS-size copy (`image::decode`), like every voxel column.
+- Princess chamber (`cutscene::mac_chamber`): the wall, arcade, pier and floor pieces and the voxel and flat columns cut from PV 951 at
+  640 x 400 (rects in DOS px), and every cutscene sprite material (`cutscene::material`: actors, hourglass, sand, sprite flames).
 
 Still at the DOS size: the voxel figures (built from `decode`), the voxel objects and columns, the items (potions, floor sword,
 skeleton, bubbles, voxel flames: items.rs), the DOS chamber's bed (its carpet is completed in DOS pixels) and the minimap (a
@@ -183,14 +182,22 @@ default palette. Colour 0 for the fat guard and Jaffar is not traced. Test `guar
     cups on the far wall's plane plus 0.05 (`MAC_TORCH_X`, `MAC_TORCH_BOTTOM`).
   - Light: the picture pieces carry an unlit and a lit material (`Painted`): classic shows them as painted, enhanced lights them (the torch
     glow on the wall, the actors' and columns' shadows on the floor, the same atmosphere grade as the rest).
-  - Wide views (beyond the picture's 320 px): the wall (without its lamps, so no flameless cups), the arcade and the piers go on mirrored at
-    the picture's edges, with mirrored thin and front columns in front (those within 100 px); the floor goes on with the plain tiles of the
-    picture's right part (x from 252.5), repeated per row at the painted tile period (`mac::tile_period`), so the bed is never mirrored.
-    The bed and blanket therefore end in a straight cut at the picture's left edge (visible at 16:9 as about 18 px of plain floor left of the
-    bed); the repeated tiles do not line up exactly with the painted ones in the bottom rows.
-  - Limits: the columns are built from the DOS-size picture (voxel columns are), so their texture is half the resolution of the pieces
-    around them; a revolved capital is a body of revolution of the painted outline, so the front capitals look boxier than painted; the
-    filled pixels behind a column show where the voxel silhouette is narrower than the painted one (a pixel or two at the capitals);
+  - Wide views (beyond the picture's 320 px): the wall, the arcade and the piers go on mirrored at the picture's edges, with mirrored thin
+    and front columns in front (those within 100 px). The mirrored wall leaves out the lamps (no flameless cups; `mac::CUPS` is the cups'
+    exact box, a wider one filled the right cup with the window frame beside it, a purple bar) and the left wall's window (`WINDOW`, the
+    wall right of it mirrored over it; the copy showed it twice). The floor goes on per row with the painted tile period
+    (`mac::tile_period`) of the picture's period next to that edge (x from 0 on the left, up to 320 on the right), so the painted lines
+    go on where they end (repeating the plain part at x 252.5 put them up to 5 px off in the bottom rows); the rows above line 183.5
+    (`BED_END`: the bed, the carpet's border and the left wall's dark foot reach the left edge there) go on with the edge's own pixels,
+    so the bed runs out of the view as painted instead of ending in a cut, and is never mirrored.
+  - Columns: cut from the picture at its own 640 x 400 (one voxel per picture px, scale k / 2), so their texture matches the pieces around
+    them; the revolved columns get smooth normals (`column_assets(.., smooth)`; the DOS set keeps flat ones), so a capital shades as the
+    rounded body it is instead of in terraces. The fill behind a column takes its painted outline too (`behind_column`: the label and one
+    px either side), so no dark edge line is left in the wall or the floor.
+  - Limits: beyond the left edge the left wall's top band is mirrored too, so it rises to a peak under the left arch at 21:9 (the wall is
+    painted in perspective, a mirror cannot continue it); the bed's continuation is straight bands (the edge's pixels), not a drawn bed
+    end; the voxel columns are lit like the DOS set's, so in classic they look darker and greyer than the unlit painted pieces around them;
+    with flat columns a front column's 0.02 deep box shows its squeezed side face as a 1 px line (`room::chamber_column`, as before);
     the title screen draws the chamber behind the title picture (it is not seen).
 - Sword blood uses palette entries 253 / 254 of the Mac palette (unused); potion bubbles take the shape of the Mac
   sparkles (any opaque pixel).

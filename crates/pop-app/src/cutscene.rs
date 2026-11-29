@@ -229,15 +229,16 @@ fn floor_strips(top: f32, rows: usize, step: f32, xs: (f32, f32), y: f32) -> Mes
 }
 
 /// A column built from a picture of its rows (`px` = palette indices, 0 transparent, one opaque run per row): the voxel column
-/// (revolved about image x `axis`, like the levels' columns) and the flat textured box variant (cut out where 0).
+/// (revolved about image x `axis`, like the levels' columns; `smooth` normals shade it round instead of in terraces) and the flat
+/// textured box variant (cut out where 0).
 #[allow(clippy::too_many_arguments)]
-fn column_assets(meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, pal: &[[u8; 3]], w: usize, h: usize, px: &[u8], axis: f32) -> (crate::items::Column, crate::tiles::Tex) {
+fn column_assets(meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, pal: &[[u8; 3]], w: usize, h: usize, px: &[u8], axis: f32, smooth: bool) -> (crate::items::Column, crate::tiles::Tex) {
     let rgb = |p: u8| pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
     let v = crate::voxel::VoxelModel::revolve(w, h, px, axis);
-    let mesh = meshes.add(v.mesh(|p| {
+    let mesh = meshes.add(v.mesh_with(|p| {
         let [r, g, b] = rgb(p);
         Color::srgb_u8(r, g, b).to_linear().to_f32_array()
-    }));
+    }, smooth));
     let rgba: Vec<u8> = px.iter().flat_map(|&p| { let c = rgb(p); [c[0], c[1], c[2], if p == 0 { 0 } else { 255 }] }).collect();
     let mut img = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
     img.sampler = ImageSampler::nearest();
@@ -378,14 +379,14 @@ fn mac_floor_mesh(rows: usize, s: usize) -> Mesh {
     floor_strips(mac::FLOOR_TOP, rows, 1.0 / s as f32, (-ext, 320.0 + ext), 0.0)
 }
 
-/// The Macintosh chamber in 3D, cut out of its picture PV 951 (`im` at its own scale, `im1` the DOS-size copy for the voxel columns;
+/// The Macintosh chamber in 3D, cut out of its picture PV 951 (`im` at its own scale;
 /// `cutscene::mac`, docs/mac.md): the far wall on the plane where the painted floor ends, the arcade on the thin columns' plane, the
 /// thin columns and the front columns standing on the floor (voxel or flat like the DOS set's), the piers above the front columns,
 /// the floor with the baked bed and carpet as one strip per picture row. Every piece is filled where a nearer one covers it. For a
 /// wide view the wall, arcade and piers go on mirrored at the picture's edges (the wall without its lamps) with mirrored columns in
 /// front, and the floor goes on with the picture's plain tiles (never a mirrored bed).
 #[allow(clippy::too_many_arguments)]
-fn mac_chamber(cmds: &mut Commands, p: &Palette, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, im: &image::Image, im1: &image::Image, pal: &[[u8; 3]]) {
+fn mac_chamber(cmds: &mut Commands, p: &Palette, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, im: &image::Image, pal: &[[u8; 3]]) {
     let o = ORIGIN;
     let (w, h, s) = (im.width, im.height, im.scale);
     let lab = mac::labels(im, pal);
@@ -430,25 +431,26 @@ fn mac_chamber(cmds: &mut Commands, p: &Palette, meshes: &mut Assets<Mesh>, mats
     let unlit = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, ..default() });
     let e = cmds.spawn((Mesh3d(mesh), MeshMaterial3d(unlit.clone()), Transform::from_translation(o), Chamber)).id();
     painted(cmds, mats, (e, unlit));
-    // the columns: cut out of the DOS-size picture (voxel / flat like the DOS set's columns), standing on the floor where their foot
-    // is painted; mirrored copies for a wide view; with procedural tiles the picture's cut-out on the column's plane
-    let lab1 = mac::labels(im1, pal);
+    // the columns: cut out of the picture at its own scale (voxel / flat like the DOS set's columns, one voxel per picture px, so
+    // `k / s`), standing on the floor where their foot is painted; mirrored copies for a wide view; with procedural tiles the picture's
+    // cut-out on the column's plane
+    let sf = s as f32;
     let pieces = mac::THIN_AXES.iter().enumerate().map(|(i, &a)| (mac::THIN + i as u8, a, mac::THIN_ROWS, 11.0, pl.thin)).chain(mac::FRONT_AXES.iter().enumerate().map(|(i, &a)| (mac::FRONT + i as u8, a, mac::FRONT_ROWS, 18.0, front_z)));
     for (l, axis, (y0, y1), half, z) in pieces {
-        let (y0, y1) = (y0.floor() as usize, (y1.ceil() as usize).min(im1.height));
-        let (c0, c1) = (((axis - half).floor() as usize), ((axis + half).ceil() as usize).min(im1.width));
+        let (y0, y1) = ((y0 * sf).floor() as usize, ((y1 * sf).ceil() as usize).min(h));
+        let (c0, c1) = (((axis - half) * sf).floor() as usize, (((axis + half) * sf).ceil() as usize).min(w));
         let (cw, ch) = (c1 - c0, y1 - y0);
-        let cut: Vec<u8> = (y0..y1).flat_map(|y| (c0..c1).map(move |x| (y, x))).map(|(y, x)| if lab1[y * im1.width + x] == l { im1.pixels[y * im1.width + x] } else { 0 }).collect();
-        let (v, t) = column_assets(meshes, mats, imgs, pal, cw, ch, &cut, axis - c0 as f32);
+        let cut: Vec<u8> = (y0..y1).flat_map(|y| (c0..c1).map(move |x| (y, x))).map(|(y, x)| if lab[y * w + x] == l { im.pixels[y * w + x] } else { 0 }).collect();
+        let (v, t) = column_assets(meshes, mats, imgs, pal, cw, ch, &cut, axis * sf - c0 as f32, true);
         let k = far_scale(-z);
         let mut built = false;
         for ax in [axis, -axis, 2.0 * right - axis] {
             if !(-100.0..420.0).contains(&ax) {
                 continue;
             }
-            let (left, bottom) = far_at(-z, ax - (axis - c0 as f32), y1 as f32);
-            let top = far_at(-z, 0.0, y0 as f32).1;
-            built |= room::chamber_column(cmds, p, &v, &t, Vec3::new(o.x + left, o.y + bottom, o.z + z), o.y + top, k);
+            let (left, bottom) = far_at(-z, ax - (axis - c0 as f32 / sf), y1 as f32 / sf);
+            let top = far_at(-z, 0.0, y0 as f32 / sf).1;
+            built |= room::chamber_column(cmds, p, &v, &t, Vec3::new(o.x + left, o.y + bottom, o.z + z), o.y + top, k / sf);
         }
         if !built {
             let only = only(h, &|m| m == l);
@@ -470,8 +472,8 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
         // Mac data: the Mac's picture 951 is a complete painted room (bed, carpet, floor, arcade, columns, wall lamps), cut into the set's
         // pieces at its own 640 x 400 (`mac_chamber`); none of the DOS cut-outs or tiles is used (the room has no tiles of its own)
         cmds.insert_resource(StarMats(vec![]));
-        if let Some((im, pal, im1)) = cut.pv.as_ref().and_then(|d| Some((image::decode_native(d.get(951)?)?, image::palette(d.get(950)?)?, image::decode(d.get(951)?)?))) {
-            mac_chamber(cmds, p, meshes, mats, imgs, &im, &im1, &pal);
+        if let Some((im, pal)) = cut.pv.as_ref().and_then(|d| Some((image::decode_native(d.get(951)?)?, image::palette(d.get(950)?)?))) {
+            mac_chamber(cmds, p, meshes, mats, imgs, &im, &pal);
         }
     } else {
     // depths from the picture: the lines the things stand on (floor_z): the front columns on 200, the thin ones on 146, the far
@@ -522,7 +524,7 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
     // voxel (revolved) or flat like the front columns, `k` times larger because their plane is farther than the picture's
     let thin = pv951.as_ref().map(|(im, pal)| {
         let (w, h, px) = thin_column(im);
-        column_assets(meshes, mats, imgs, pal, w, h, &px, (THIN_AXIS - THIN.0) as f32)
+        column_assets(meshes, mats, imgs, pal, w, h, &px, (THIN_AXIS - THIN.0) as f32, false)
     });
     let k = far_scale(-z);
     let tan = mats.add(StandardMaterial { base_color: Color::srgb(0.93, 0.76, 0.48), perceptual_roughness: 0.8, ..default() });
@@ -541,7 +543,7 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
     for (x0, axis) in FRONT_COL {
         let front = pv951.as_ref().map(|(im, pal)| {
             let (w, h, px) = run_column(im, x0, x0 + 24, axis, FRONT_TOP, 200);
-            column_assets(meshes, mats, imgs, pal, w, h, &px, (axis - x0) as f32)
+            column_assets(meshes, mats, imgs, pal, w, h, &px, (axis - x0) as f32, false)
         });
         let (left, y1) = far_at(-zf, x0 as f32, FRONT_TOP as f32);
         if !front.as_ref().is_some_and(|(v, t)| room::chamber_column(cmds, p, v, t, Vec3::new(o.x + left, o.y, o.z + zf), o.y + y1, kf)) {

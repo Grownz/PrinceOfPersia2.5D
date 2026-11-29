@@ -16,6 +16,7 @@ The original game data is never part of the repository or a release; see `docs/P
 - Mac data: the exit door is drawn (one image, raised as it opens, in the dungeon and the palace).
 
 ### Fixed
+- Mac data, princess chamber: in wide views the bed runs out of the picture instead of ending in a straight cut, the floor tiles beside the picture continue the painted lines (no step at the edge in the bottom rows), the left wall's window is no longer doubled by the mirrored copy and the right lamp's filling no longer shows a purple bar. The columns use the Mac's full-resolution art, the voxel capitals are shaded round instead of in terraces, and no dark outline of a column is left on the wall behind it. The PC chamber is unchanged.
 - Mac data: guard colour c now uses the Mac's palette 3000 + c (it was 3000 + c - 1: colour 1 was red/green instead of blue and palette 3007 was never used). The PC data is unchanged.
 
 ## [0.7.1] - 2026-11-28
