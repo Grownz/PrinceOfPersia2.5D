@@ -435,7 +435,8 @@ fn mac_chamber(cmds: &mut Commands, p: &Palette, meshes: &mut Assets<Mesh>, mats
     // `k / s`), standing on the floor where their foot is painted; mirrored copies for a wide view; with procedural tiles the picture's
     // cut-out on the column's plane
     let sf = s as f32;
-    let pieces = mac::THIN_AXES.iter().enumerate().map(|(i, &a)| (mac::THIN + i as u8, a, mac::THIN_ROWS, 11.0, pl.thin)).chain(mac::FRONT_AXES.iter().enumerate().map(|(i, &a)| (mac::FRONT + i as u8, a, mac::FRONT_ROWS, 18.0, front_z)));
+    let mut twins = std::collections::HashMap::new();
+    let pieces =mac::THIN_AXES.iter().enumerate().map(|(i, &a)| (mac::THIN + i as u8, a, mac::THIN_ROWS, 11.0, pl.thin)).chain(mac::FRONT_AXES.iter().enumerate().map(|(i, &a)| (mac::FRONT + i as u8, a, mac::FRONT_ROWS, 18.0, front_z)));
     for (l, axis, (y0, y1), half, z) in pieces {
         let (y0, y1) = ((y0 * sf).floor() as usize, ((y1 * sf).ceil() as usize).min(h));
         let (c0, c1) = (((axis - half) * sf).floor() as usize, (((axis + half) * sf).ceil() as usize).min(w));
@@ -450,7 +451,12 @@ fn mac_chamber(cmds: &mut Commands, p: &Palette, meshes: &mut Assets<Mesh>, mats
             }
             let (left, bottom) = far_at(-z, ax - (axis - c0 as f32 / sf), y1 as f32 / sf);
             let top = far_at(-z, 0.0, y0 as f32 / sf).1;
-            built |= room::chamber_column(cmds, p, &v, &t, Vec3::new(o.x + left, o.y + bottom, o.z + z), o.y + top, k / sf);
+            if let Some((e, lit)) = room::chamber_column(cmds, p, &v, &t, Vec3::new(o.x + left, o.y + bottom, o.z + z), o.y + top, k / sf) {
+                // unlit in classic like the painted pieces around it (lit, the voxel columns came out darker and greyer)
+                let unlit = twins.entry(lit.id()).or_insert_with(|| match mats.get(&lit).cloned() { Some(m) => mats.add(StandardMaterial { unlit: true, ..m }), None => lit.clone() }).clone();
+                cmds.entity(e).insert(Painted(unlit, lit));
+                built = true;
+            }
         }
         if !built {
             let only = only(h, &|m| m == l);
@@ -532,7 +538,7 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
     for px in ARCADE_COLUMNS {
         let (left, y0) = far(px - (THIN_AXIS - THIN.0) as f32, THIN.3 as f32);
         let y1 = far(px, THIN.2 as f32).1;
-        if !thin.as_ref().is_some_and(|(v, t)| room::chamber_column(cmds, p, v, t, Vec3::new(o.x + left, o.y + y0, o.z + z), o.y + y1, k)) {
+        if !thin.as_ref().is_some_and(|(v, t)| room::chamber_column(cmds, p, v, t, Vec3::new(o.x + left, o.y + y0, o.z + z), o.y + y1, k).is_some()) {
             let (x, _) = far(px, 0.0);
             cmds.spawn((Mesh3d(shaft.clone()), MeshMaterial3d(tan.clone()), Transform::from_translation(o + Vec3::new(x, (y0 + y1) / 2.0, z)).with_scale(Vec3::new(1.0, y1 - y0, 1.0)), Chamber));
         }
@@ -546,7 +552,7 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
             column_assets(meshes, mats, imgs, pal, w, h, &px, (axis - x0) as f32, false)
         });
         let (left, y1) = far_at(-zf, x0 as f32, FRONT_TOP as f32);
-        if !front.as_ref().is_some_and(|(v, t)| room::chamber_column(cmds, p, v, t, Vec3::new(o.x + left, o.y, o.z + zf), o.y + y1, kf)) {
+        if !front.as_ref().is_some_and(|(v, t)| room::chamber_column(cmds, p, v, t, Vec3::new(o.x + left, o.y, o.z + zf), o.y + y1, kf).is_some()) {
             let r = 5.0 * kf / 32.0;
             let x = far_at(-zf, axis as f32, 0.0).0;
             room::chamber_box(cmds, p, "stone", Vec3::new(o.x + x - r, o.y, o.z + zf - r), Vec3::new(o.x + x + r, o.y + y1, o.z + zf + r));

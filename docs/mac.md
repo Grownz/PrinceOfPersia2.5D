@@ -237,7 +237,9 @@ default palette. Colour 0 for the fat guard and Jaffar is not traced. Test `guar
   - Torches: no holders (the lamps are painted); flames (voxel or PRINCE.DAT 151+ sprite), `TorchLight`s, dust and embers stand at the
     cups on the far wall's plane plus 0.05 (`MAC_TORCH_X`, `MAC_TORCH_BOTTOM`).
   - Light: the picture pieces carry an unlit and a lit material (`Painted`): classic shows them as painted, enhanced lights them (the torch
-    glow on the wall, the actors' and columns' shadows on the floor, the same atmosphere grade as the rest).
+    glow on the wall, the actors' and columns' shadows on the floor, the same atmosphere grade as the rest). The columns too (voxel and
+    flat; `room::chamber_column` returns the entity and its material, `mac_chamber` adds an unlit twin per material): lit in classic, they
+    were darker and greyer than the painted pieces around them. The DOS set's columns stay lit.
   - Wide views (beyond the picture's 320 px): the wall, the arcade and the piers go on mirrored at the picture's edges, with mirrored thin
     and front columns in front (those within 100 px). The mirrored wall leaves out the lamps (no flameless cups; `mac::CUPS` is the cups'
     exact box, a wider one filled the right cup with the window frame beside it, a purple bar) and the left wall's window (`WINDOW`, the
@@ -252,8 +254,7 @@ default palette. Colour 0 for the fat guard and Jaffar is not traced. Test `guar
     px either side), so no dark edge line is left in the wall or the floor.
   - Limits: beyond the left edge the left wall's top band is mirrored too, so it rises to a peak under the left arch at 21:9 (the wall is
     painted in perspective, a mirror cannot continue it); the bed's continuation is straight bands (the edge's pixels), not a drawn bed
-    end; the voxel columns are lit like the DOS set's, so in classic they look darker and greyer than the unlit painted pieces around them;
-    with flat columns a front column's 0.02 deep box shows its squeezed side face as a 1 px line (`room::chamber_column`, as before);
+    end; with flat columns a front column's 0.02 deep box shows its squeezed side face as a 1 px line (`room::chamber_column`, as before);
     the title screen draws the chamber behind the title picture (it is not seen).
 - Sword blood uses palette entries 253 / 254 of the Mac palette (unused); potion bubbles take the shape of the Mac
   sparkles (any opaque pixel).

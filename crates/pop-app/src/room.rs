@@ -188,10 +188,11 @@ impl<'a> B<'a, '_, '_> {
     /// A voxel column mesh: image left edge at `left`, rows stretched over y0..y1, axis at depth `z`.
     /// `k` widens and deepens the column (1 = one voxel is a pixel: the chamber's far columns are `k` times farther than the plane
     /// the picture is drawn for).
-    fn column_mesh(&mut self, c: &crate::items::Column, mat: &Handle<StandardMaterial>, left: f32, y0: f32, y1: f32, z: f32, k: f32) {
+    fn column_mesh(&mut self, c: &crate::items::Column, mat: &Handle<StandardMaterial>, left: f32, y0: f32, y1: f32, z: f32, k: f32) -> Entity {
         let s = Vec3::new(k / 32.0, (y1 - y0) / c.h as f32, k / 32.0);
         let e = self.cmds.spawn((Mesh3d(c.mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_translation(self.origin + Vec3::new(left, y0, z - c.az * s.z)).with_scale(s))).id();
         self.tag(e);
+        e
     }
 
     /// The voxel objects of this room's set (None: flat objects, procedural tiles or the chamber).
@@ -381,18 +382,18 @@ pub fn chamber_box(cmds: &mut Commands, p: &Palette, mat: &str, lo: Vec3, hi: Ve
 
 /// A front column of the chamber set from the cutscene's own column image (PV 952; the palace set has no 10 px column),
 /// `at` (world) = image left edge, bottom, axis depth; up to `top` (world y). `vox` with voxel columns (as the levels'
-/// voxel columns), else the flat image `tex`; `k` = scale of a pixel (1 on the tile row's plane); false with procedural tiles (the caller keeps its box).
-pub fn chamber_column(cmds: &mut Commands, p: &Palette, vox: &crate::items::Column, tex: &Tex, at: Vec3, top: f32, k: f32) -> bool {
+/// voxel columns), else the flat image `tex`; `k` = scale of a pixel (1 on the tile row's plane); None with procedural tiles (the
+/// caller keeps its box), else the column's entity and material.
+pub fn chamber_column(cmds: &mut Commands, p: &Palette, vox: &crate::items::Column, tex: &Tex, at: Vec3, top: f32, k: f32) -> Option<(Entity, Handle<StandardMaterial>)> {
     let mut b = chamber_builder(cmds, 0, Vec3::ZERO, p);
-    let Some((items, set)) = b.items.filter(|_| b.tiles.is_some()) else { return false };
+    let (items, set) = b.items.filter(|_| b.tiles.is_some())?;
     if !items.columns[set].is_empty() {
-        b.column_mesh(vox, &items.mat, at.x, at.y, top, at.z, k);
+        Some((b.column_mesh(vox, &items.mat, at.x, at.y, top, at.z, k), items.mat.clone()))
     } else {
         // a cut-out image on a box: as deep as wide, but as a sheet where it is scaled (its side faces would show the whole image squeezed)
         let (w, d) = (px_w(tex.w) * k, if k == 1.0 { px_w(tex.w) } else { 0.02 });
-        b.put(&tex.mat, at - Vec3::new(0.0, 0.0, d / 2.0), Vec3::new(at.x + w, top, at.z + d / 2.0));
+        Some((b.put_id(&tex.mat, at - Vec3::new(0.0, 0.0, d / 2.0), Vec3::new(at.x + w, top, at.z + d / 2.0)), tex.mat.clone()))
     }
-    true
 }
 
 /// A torch holder (346) in the chamber set as in the levels, `top` = the level's flame anchor (world: cup centre x, y the

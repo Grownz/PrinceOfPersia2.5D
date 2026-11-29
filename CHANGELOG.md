@@ -22,6 +22,7 @@ The original game data is never part of the repository or a release; see `docs/P
 - Mac data: guard colour c now uses the Mac's palette 3000 + c (it was 3000 + c - 1: colour 1 was red/green instead of blue and palette 3007 was never used). The PC data is unchanged.
 - Mac data: the closed exit door reaches the lintel's band instead of ending 7 px under it with a dark gap, and the open door's lower edge stays under the band instead of hanging as a loose strip in the doorway (flat and voxel objects, dungeon and palace). The PC data is unchanged.
 - Mac data: the big palace pillars are round all the way up; their upper half was built as a square block (its capital touches the image edge), one pixel wider than the lower half, with a step and a light speck at the join. The PC data is unchanged.
+- Mac data, princess chamber in classic mode: the columns show the painted colours like the picture around them instead of darker and greyer (they were lit while the picture is not). Enhanced mode and the PC chamber are unchanged.
 
 ## [0.7.1] - 2026-11-28
 
