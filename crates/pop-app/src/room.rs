@@ -41,7 +41,7 @@ pub struct Palette {
     tiles: [Option<TileSet>; 2],
     /// slab box for each floor texture: top face = the surface rows, the other faces = the lip rows (`slab_cube`)
     slab_mesh: HashMap<AssetId<StandardMaterial>, Handle<Mesh>>,
-    /// Mac exit door [dungeon, palace]: the whole-door image 233 cut off at the frame top, one box per modifier 0..=43 (`door_cube`)
+    /// Mac exit door [dungeon, palace]: the whole-door image 233 cut off under the lintel's band (`tiles::exit_top`), one box per modifier 0..=43 (`door_cube`)
     door_cut: [Vec<Handle<Mesh>>; 2],
     /// voxel skeleton and potions (None: procedural)
     items: Option<crate::items::Items>,
@@ -69,9 +69,9 @@ impl Palette {
             let h = by_split.entry(split.to_bits()).or_insert_with(|| meshes.add(slab_cube(split))).clone();
             slab_mesh.insert(id, h);
         }
-        // the Mac has no bottom slice 234: its door is one image 233, raised by the modifier and cut off at the frame top
-        let door_cut = tiles.each_ref().map(|t| match t.as_ref().and_then(|t| t.img(233).filter(|_| t.img(234).is_none())) {
-            Some(d) => (0..=43).map(|by| meshes.add(door_cube((crate::tiles::EXIT_FRAME_H as f32 - by as f32).min(d.h) / d.h))).collect(),
+        // the Mac has no bottom slice 234: its door is one image 233, raised by the modifier and cut off under the lintel's band
+        let door_cut = tiles.each_ref().map(|t| match t.as_ref().and_then(|t| Some((t.img(233).filter(|_| t.img(234).is_none())?, t.exit_top))) {
+            Some((d, top)) => (0..=43).map(|by| meshes.add(door_cube((top as f32 - by as f32).min(d.h) / d.h))).collect(),
             None => vec![],
         });
         let mut m = |r, g, b| mats.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, ..default() });
@@ -976,9 +976,9 @@ fn tile(b: &mut B, x: f32, y: f32, t: TileRef, lift: f32, idx: u8) {
                             b.sprite(&s, Vec3::new(mid - px_w(s.w) / 2.0, y, -0.325));
                         }
                         if let (Some(sl), None, Some(cut)) = (piece(Role::DoorSlice), piece(Role::DoorBottom), b.p.door_cut[b.palace as usize].get(t.modifier.min(43) as usize)) {
-                            // Mac: the whole door, its bottom edge `modifier` px above the floor, cut off at the frame top
+                            // Mac: the whole door, its bottom edge `modifier` px above the floor, cut off under the lintel's band
                             let by = t.modifier.min(43) as f32;
-                            let vis = (crate::tiles::EXIT_FRAME_H as f32 - by).min(sl.h);
+                            let vis = (b.tiles.map_or(crate::tiles::EXIT_FRAME_H, |s| s.exit_top) as f32 - by).min(sl.h);
                             let lo = Vec3::new(mid - px_w(sl.w) / 2.0, y + px_h(by), -0.315);
                             b.put_mesh(cut.clone(), &sl.mat, lo, lo + Vec3::new(px_w(sl.w), px_h(vis), 0.004));
                         }

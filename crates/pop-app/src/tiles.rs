@@ -462,6 +462,16 @@ pub struct TileSet {
     faces: [Option<Handle<StandardMaterial>>; 4],
     /// exit doorway in px from the ExitLeft cell's left edge: (end of the left post in 237, start of the right post in 239 + 32)
     pub exit_gap: Option<(f32, f32)>,
+    /// Mac exit door (one image 233): px above the floor where the raised door is cut off (`exit_top`)
+    pub exit_top: usize,
+}
+
+/// Where the Mac's one-piece exit door is cut off, px above the floor: the frame top (EXIT_FRAME_H) plus the lintel's bottom rows
+/// that are still open doorway (transparent at the doorway's first column, right of the post in `frame` row 20). The Mac lintels
+/// are 20 rows with 7 such rows (DOS 13); cut at the frame top, the closed door ended 7 px under the lintel's band, a dark gap.
+pub fn exit_top(frame: &image::Image, lintel: &image::Image) -> usize {
+    let x = (opaque_cols(frame, 20).map_or(0, |c| c.0) + 1..frame.width).find(|&x| frame.pixels[20 * frame.width + x] == 0).unwrap_or(0);
+    EXIT_FRAME_H + (0..lintel.height).rev().take_while(|&y| x < lintel.width && lintel.pixels[y * lintel.width + x] == 0).count()
 }
 
 /// First / last opaque column of an image row.
@@ -490,7 +500,8 @@ impl TileSet {
             (Some(l), Some(r)) => Some(((opaque_cols(l, 20).map_or(0, |c| c.0) + 1..l.width).find(|&x| l.pixels[20 * l.width + x] == 0).unwrap_or(0) as f32, 32.0 + opaque_cols(r, 20).map_or(r.width, |c| c.0) as f32)),
             _ => None,
         };
-        let mut set = TileSet { floors: HashMap::new(), imgs: HashMap::new(), present: decoded.keys().copied().filter(|&id| id != 200 && id != 360).collect(), palace, walls: vec![], faces: [None, None, None, None], splits: vec![], exit_gap };
+        let exit_top = one.get(&237).zip(one.get(&238)).map_or(EXIT_FRAME_H, |(f, l)| exit_top(f, l));
+        let mut set = TileSet { floors: HashMap::new(), imgs: HashMap::new(), present: decoded.keys().copied().filter(|&id| id != 200 && id != 360).collect(), palace, walls: vec![], faces: [None, None, None, None], splits: vec![], exit_gap, exit_top };
         let (mut bytes, mut missing) = (0, vec![]);
         // relief on = MMPX 4x colour images (linear sampling) plus normal maps; POP_UPSCALE picks a test filter without it
         let upscale = if relief { crate::relief::Upscale::Mmpx } else { crate::relief::Upscale::from_env() };
@@ -850,6 +861,14 @@ mod tests {
         assert_eq!(floor_rows(Role::BackPanel, 62), 15);
         assert_eq!(floor_rows(Role::BackPanel, 43), 0);
         assert_eq!(floor_rows(Role::TorchStub, 15), 0);
+    }
+
+    #[test]
+    fn exit_door_cut_under_the_lintel_band() {
+        // frame: a 3 px post, doorway from x 3; lintel: a 2-row band, then 3 rows of post only (open doorway)
+        let frame = img(8, 60, &(0..480).map(|i| u8::from(i % 8 < 3)).collect::<Vec<_>>());
+        let lintel = img(8, 5, &(0..40).map(|i| u8::from(i < 16 || i % 8 < 3)).collect::<Vec<_>>());
+        assert_eq!(exit_top(&frame, &lintel), EXIT_FRAME_H + 3);
     }
 
     #[test]

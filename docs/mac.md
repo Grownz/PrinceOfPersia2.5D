@@ -182,9 +182,12 @@ default palette. Colour 0 for the fat guard and Jaffar is not traced. Test `guar
   PRINCE.DAT 2, the cutscene palettes as separate resources (all Mac art uses clut 2000), the BW and LC packs (only COLOR
   is converted).
 - Exit door: on the Mac tile image 233 is the whole door (32 x 54 dungeon, 35 x 55 palace) and 234 does not exist, so `room.rs` / `items.rs`
-  draw it as one panel raised by the modifier (0..43 DOS px, as the DOS slice stack), cut off at the frame top (the 47 px of `EXIT_FRAME_H`),
-  one cut box per modifier for the flat style (`door_cube`), one voxel plate per modifier for the voxel style (`MAC_PANELS`). With the flat
-  style the Mac's lintel (238 / 240) is not drawn (not investigated), so the cut edge shows. The DOS path is unchanged.
+  draw it as one panel raised by the modifier (0..43 DOS px, as the DOS slice stack), cut off under the lintel's band (`tiles::exit_top`),
+  one cut box per modifier for the flat style (`door_cube`), one voxel plate per modifier for the voxel style (`MAC_PANELS`). The lintel
+  (238 / 240) is drawn in both styles; the Mac lintels are 20 rows (DOS 13) whose bottom 7 are open doorway (only the posts), so the cut
+  is the frame top (47 px, `EXIT_FRAME_H`) plus the lintel's bottom rows that are transparent at the doorway's first column: 54 px in
+  both sets. Cut at 47 the closed door ended 7 px under the band (a dark gap in both styles) and the open door's last rows hung as a
+  loose strip in the gap. The DOS path is unchanged (its slice stack is not cut).
 - Palace walls: the DOS wall pattern (brick rectangles from palette 360 indices 1..4 / 6..9 plus the speckle strips) is kept,
   but with the Mac data its colours come from the Mac's own palace wall block (VPALACE 361 = PalaceBlocks slot 1, the
   sandstone tones of at least 5 %) and strips (`tiles::mac_wall_palette`, also the minimap). The brick layout is the DOS

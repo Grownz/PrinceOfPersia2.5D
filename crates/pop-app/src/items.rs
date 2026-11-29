@@ -267,11 +267,12 @@ fn load_objects(dat: &Dat, pal: &[[u8; 3]], meshes: &mut Assets<Mesh>) -> (Objec
             })
             .collect();
     }
-    // Mac: the door is one image 233 (no bottom slice 234), one model per modifier 0..=43: its lower part up to the frame top
+    // Mac: the door is one image 233 (no bottom slice 234), one model per modifier 0..=43: its lower part up to the lintel's band
     if let (Some(s), None) = (img(233), img(234)) {
+        let top = img(237).zip(img(238)).map_or(EXIT_FRAME_H, |(f, l)| crate::tiles::exit_top(&f, &l));
         o.panels = (0..=MAC_PANELS as usize - 1)
             .map(|m| {
-                let vis = (EXIT_FRAME_H - m).min(s.height);
+                let vis = (top - m).min(s.height);
                 add(VoxelModel::plate(s.width, vis, &s.pixels[(s.height - vis) * s.width..], 1.0, relief(1.5)))
             })
             .collect();
