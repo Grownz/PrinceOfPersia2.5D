@@ -144,15 +144,28 @@ impl VoxelModel {
     /// Extrude a w x h image of palette indices (row-major, 0 = transparent). `mirrored` flips it left-right (the engine
     /// mirrors a character facing right); `rgb` gives a palette index's colour for the colour-aware part of the profile.
     pub fn from_image(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3]) -> Self {
-        Self::profiled(w, h, pixels, mirrored, rgb, false)
+        Self::profiled(w, h, pixels, mirrored, rgb, false, 1)
+    }
+
+    /// `from_image` of a `k`x image (the Mac art at its own resolution): the same body in `k` times finer voxels (profile
+    /// lengths in sprite px scale with `k`); mesh it with `mesh_k(.., k)` to get DOS-px units back.
+    pub fn from_image_k(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3], k: usize) -> Self {
+        Self::profiled(w, h, pixels, mirrored, rgb, false, k)
     }
 
     /// The characters' model (V3): like `from_image`, but with the rounder soft-clamped profile (see SOFT). Front view unchanged.
     pub fn character(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3]) -> Self {
-        Self::profiled(w, h, pixels, mirrored, rgb, true)
+        Self::profiled(w, h, pixels, mirrored, rgb, true, 1)
     }
 
-    fn profiled(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3], round: bool) -> Self {
+    /// `character` of a `k`x image, see `from_image_k`.
+    pub fn character_k(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3], k: usize) -> Self {
+        Self::profiled(w, h, pixels, mirrored, rgb, true, k)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn profiled(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3], round: bool, k: usize) -> Self {
+        let kf = k as f32;
         let px: Vec<u8> = (0..w * h).map(|i| pixels[i / w * w + if mirrored { w - 1 - i % w } else { i % w }]).collect();
         let (mut cls, mut lum) = ([0u8; 256], [0f32; 256]);
         for p in 1..=255u8 {
@@ -171,11 +184,11 @@ impl VoxelModel {
         };
         let dr = chamfer((0..w * h).map(|i| if !filled(i) { 0.0 } else if edge(i) { 1.0 } else { f32::MAX }).collect(), w, h);
         let hs = if round {
-            balls(&dt, w, h, RADIUS_MAX, filled, |_, _| true).into_iter().map(|v| SOFT * (v / SOFT).tanh()).collect()
+            balls(&dt, w, h, RADIUS_MAX * kf, filled, |_, _| true).into_iter().map(|v| SOFT * kf * (v / (SOFT * kf)).tanh()).collect()
         } else {
-            balls(&dt, w, h, CAP, filled, |_, _| true)
+            balls(&dt, w, h, CAP * kf, filled, |_, _| true)
         };
-        let hr = balls(&dr, w, h, REGION_CAP, filled, |p, q| cl(p) == cl(q));
+        let hr = balls(&dr, w, h, REGION_CAP * kf, filled, |p, q| cl(p) == cl(q));
         let mut brightest = [0f32; 256];
         for &p in px.iter().filter(|&&p| p != 0) {
             let c = cls[p as usize] as usize;
@@ -188,8 +201,8 @@ impl VoxelModel {
                     return (0, 0);
                 }
                 let shade = lum[px[i] as usize] < SHADE * brightest[cl(i) as usize];
-                let hf = hs[i] + REGION_BUMP * hr[i] - if shade { RECESS } else { 0.0 };
-                let hb = (BACK * hs[i]).min(BACK_CAP);
+                let hf = hs[i] + REGION_BUMP * hr[i] - if shade { RECESS * kf } else { 0.0 };
+                let hb = (BACK * hs[i]).min(BACK_CAP * kf);
                 ((hf - 0.5).round().max(0.0) as usize, (hb - 0.5).round().max(0.0) as usize)
             })
             .collect();
@@ -389,6 +402,13 @@ impl VoxelModel {
     /// (Gaussian-weighted over the 4 x 4 x 4 cells touching it), so the stepped surface shades like the round body it
     /// approximates. Positions and vertex colours are the same as with flat normals.
     pub fn mesh_with(&self, colour: impl Fn(u8) -> [f32; 4], smooth: bool) -> Mesh {
+        self.mesh_k(colour, smooth, 1)
+    }
+
+    /// `mesh_with` of a model built from a `k`x image: the rear-layer darkening counts DOS px (not voxels) and the positions are
+    /// divided by `k`, so the mesh is in DOS-px units like a 1x model's.
+    pub fn mesh_k(&self, colour: impl Fn(u8) -> [f32; 4], smooth: bool, k: usize) -> Mesh {
+        let kf = k as f32;
         const DIRS: [[isize; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
         let (mut pos, mut nrm, mut col, mut idx) = (vec![], vec![], vec![], vec![]);
         let h = self.h as isize;
@@ -436,7 +456,7 @@ impl VoxelModel {
                     }
                     let y = h - 1 - gy;
                     // rear layers: darker and greyer with the distance from the column's front (sprite px)
-                    let k = (front[x as usize + self.w * gy as usize] - z) as f32;
+                    let k = (front[x as usize + self.w * gy as usize] - z) as f32 / kf;
                     let [r, g, b, a] = colour(v);
                     let l = 0.3 * r + 0.59 * g + 0.11 * b;
                     let (dim, grey) = ((1.0 - 0.08 * k).max(0.55), (0.07 * k).min(0.4));
@@ -486,6 +506,9 @@ impl VoxelModel {
                     }
                 }
             }
+        }
+        if k > 1 {
+            pos.iter_mut().for_each(|p: &mut [f32; 3]| p.iter_mut().for_each(|v| *v /= kf));
         }
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)

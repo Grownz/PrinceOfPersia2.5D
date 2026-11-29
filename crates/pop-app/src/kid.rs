@@ -238,16 +238,18 @@ fn voxel_for(a: &mut KidAssets, meshes: &mut Assets<Mesh>, kind: u8, n: u8, shad
     if let Some(m) = a.vcache.get(&key) {
         return m.clone();
     }
-    let m = decoded(a, kind, n, pal_palace, colour, false).map(|(im, pal)| {
+    // the Mac art at its own 2x (finer voxels, the mesh is back in DOS px); the DOS art is scale 1 as before
+    let m = decoded(a, kind, n, pal_palace, colour, true).map(|(im, pal)| {
         // the profile's colour regions come from the untinted palette (the shadow's dark tint would merge them)
         let model = posed_model(&im, &pal, mirrored, hang);
         let smooth = a.smooth;
-        meshes.add(model.mesh_with(
+        meshes.add(model.mesh_k(
             |p| {
                 let [r, g, b] = rgb(&pal, p, shadow);
                 Color::srgb_u8(r, g, b).to_linear().to_f32_array()
             },
             smooth,
+            im.scale,
         ))
     });
     a.vcache.insert(key, m.clone());
@@ -256,11 +258,13 @@ fn voxel_for(a: &mut KidAssets, meshes: &mut Assets<Mesh>, kind: u8, n: u8, shad
 
 /// The voxel model of image `im`, with the hands swept or the climb's ramp applied (`hang`).
 fn posed_model(im: &image::Image, pal: &[[u8; 3]], mirrored: bool, hang: Hang) -> crate::voxel::VoxelModel {
-    let model = crate::voxel::VoxelModel::character(im.width, im.height, &im.pixels, mirrored, |p| rgb(pal, p, false));
+    let k = im.scale;
+    let model = crate::voxel::VoxelModel::character_k(im.width, im.height, &im.pixels, mirrored, |p| rgb(pal, p, false), k);
+    // `hang` rows are DOS px, the model's rows and voxels are 1/k px
     match hang {
         (0, _) => model,
-        (rows, false) => model.rows_swept(rows, hand_back, true),
-        (rows, true) => model.rows_swept(rows, ramp_back(rows), false),
+        (rows, false) => model.rows_swept(rows * k, |d| hand_back_k(d, k), true),
+        (rows, true) => model.rows_swept(rows * k, ramp_back_k(rows * k, k), false),
     }
 }
 
@@ -531,7 +535,8 @@ fn draw_char(
     let (cx, flip) = if k.facing_left { (p.x + sw / 2.0, 1.0) } else { (p.x - sw / 2.0, -1.0) };
     let vz = settle_z(&mut a.voxel_zs[slot], k.frame, k.action, dt);
     let hang = hang_of(k.frame, env.size_of(&f).0 as i32, f.dy as i32);
-    show(a, vx, key, !k.facing_left, m, Vec3::new(cx, p.y + sh / 2.0, if on_stairs(k.frame) { STAIRS_Z } else { 0.6 }), Vec2::new(flip * sw, sh), vz, hang, t, mat, mesh);
+    // the 2x image starts at the DOS image's top-left (`mac::halve`): an odd height is half a DOS px short at the bottom, so it hangs from the top
+    show(a, vx, key, !k.facing_left, m, Vec3::new(cx, p.y + lh - sh / 2.0, if on_stairs(k.frame) { STAIRS_Z } else { 0.6 }), Vec2::new(flip * sw, sh), vz, hang, t, mat, mesh);
     // hit flash (voxel only): hp_delta stays negative until the next logic tick clears it
     if k.hp_delta < 0 && mat.0 == a.voxel_mat {
         mat.0 = a.voxel_flash.clone();
@@ -558,9 +563,15 @@ const HANG_Z: f32 = 0.62;
 /// Voxels the row `d` (>= 1) rows above the ledge line moves back. The original draws the ledge's top face as 13 rows
 /// (docs/texture_inventory.md 20) for the slab's whole depth, so a hand `d` rows above the lip lies `d / 13` of the depth
 /// into the top face (cabinet projection, the same scale as everywhere else): from the front lip (z SLAB_FRONT) back, joined to the arm.
+#[cfg(test)]
 fn hand_back(d: usize) -> usize {
+    hand_back_k(d, 1)
+}
+
+/// `hand_back` for voxels 1/k px: `d` in rows and the result in voxels of 1/k px.
+fn hand_back_k(d: usize, k: usize) -> usize {
     let (lip, per_row) = ((HANG_Z - crate::room::SLAB_FRONT) * 32.0, (crate::room::SLAB_FRONT - crate::room::SLAB_BACK) * 32.0 / 13.0);
-    (lip + per_row * d as f32 + 0.5) as usize
+    (lip * k as f32 + per_row * d as f32 + 0.5) as usize
 }
 
 /// The climb (frames 135..=149): the rows above the slab top lean back from HANG_Z at the line to VOXEL_Z (the slab's
@@ -568,9 +579,15 @@ fn hand_back(d: usize) -> usize {
 const RAMP_BACK: usize = ((HANG_Z - VOXEL_Z) * 32.0 + 0.5) as usize;
 
 /// Voxels the row `d` (>= 1) above the line moves back in a figure with `rows` rows above it.
+#[cfg(test)]
 fn ramp_back(rows: usize) -> impl Fn(usize) -> usize {
-    let r = rows.min(RAMP_BACK);
-    move |d| (RAMP_BACK * d.min(r) + r / 2) / r
+    ramp_back_k(rows, 1)
+}
+
+/// The same for voxels 1/k px (`rows` counted in them).
+fn ramp_back_k(rows: usize, k: usize) -> impl Fn(usize) -> usize {
+    let r = rows.min(RAMP_BACK * k);
+    move |d| (RAMP_BACK * k * d.min(r) + r / 2) / r
 }
 
 /// Image rows (from the top) above the ledge top of a hanging frame's image `h` px tall with offset `dy`: the ledge is one
@@ -703,6 +720,8 @@ fn draw_sword(
     let x = p.x + dxs / 32.0;
     let y = p.y - dy as f32 * crate::room::TILE_H / TILE_H_PX as f32;
     let (cx, flip) = if k.facing_left { (x + sw / 2.0, 1.0) } else { (x - sw / 2.0, -1.0) };
+    // the DOS-size image is h.ceil() px tall; the 2x image hangs from its top (an odd native height is half a px short)
+    let y = y + (h.ceil() - h) * crate::room::TILE_H / TILE_H_PX as f32;
     // voxel sword just in front of the body's thickest layers (the original draws it over the body)
     show(a, vx, (254, img, false, false, blood), !k.facing_left, m, Vec3::new(cx, y + sh / 2.0, 0.65), Vec2::new(flip * sw, sh), VOXEL_Z + 5.0 / 32.0, (0, false), t, mat, mesh);
     Some((Vec2::new(cx, y + sh / 2.0), Vec2::new(sw, sh)))
@@ -996,6 +1015,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Mac data (skips without POP_MAC_IMG): the prince's voxel figure from the 2x art keeps the front projection of the 2x image
+    /// and the extent of the 1x figure (DOS px, within a pixel), with finer voxels (about 4x the vertices; the counts are printed).
+    #[test]
+    fn mac_voxel_figure_is_built_from_the_2x_art() {
+        let Some(img) = std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))) else { return eprintln!("skipping: no Mac image") };
+        let dir = img.to_string_lossy().into_owned();
+        pop_core::vfs::mount(&dir, pop_core::mac::Mac::open(&img).unwrap().files());
+        let a = KidAssets::load(&dir);
+        let (mut v1, mut v2, mut n) = (0, 0, 0);
+        let t = std::time::Instant::now();
+        for id in (401..=620u16).step_by(4) {
+            let (Some((i1, pal)), Some((i2, _))) = (decoded(&a, 255, (id - 401) as u8, false, 0, false), decoded(&a, 255, (id - 401) as u8, false, 0, true)) else { continue };
+            assert_eq!(i2.scale, 2);
+            let (m1, m2) = (posed_model(&i1, &pal, false, (0, false)), posed_model(&i2, &pal, false, (0, false)));
+            assert_eq!(m2.front(), i2.pixels, "2x front projection, image {id}");
+            let ext = |m: &crate::voxel::VoxelModel, k: f32| (m.w as f32 / k, m.h as f32 / k, m.d as f32 / k);
+            let (e1, e2) = (ext(&m1, 1.0), ext(&m2, 2.0));
+            assert!((e1.0 - e2.0).abs() <= 1.0 && (e1.1 - e2.1).abs() <= 1.0 && (e1.2 - e2.2).abs() <= 2.0, "image {id}: {e1:?} vs {e2:?}");
+            let count = |m: &crate::voxel::VoxelModel, k| m.mesh_k(|_| [1.0; 4], true, k).count_vertices();
+            (v1, v2, n) = (v1 + count(&m1, 1), v2 + count(&m2, 2), n + 1);
+        }
+        println!("prince mesh vertices per image (sample of {n}): 1x {} -> 2x {} ({:.1} ms for both)", v1 / n, v2 / n, t.elapsed().as_secs_f64() * 1000.0);
     }
 
     /// Hang frame 91 with the real image: the topmost pixel row is the hands. In room coordinates (sx + shift - 16 px, the tile
