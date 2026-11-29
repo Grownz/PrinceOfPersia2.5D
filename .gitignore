@@ -34,4 +34,6 @@ tools/room_shots/out_carpet/
 
 # the user's own Mac disk image (Original_data_mac/*.img) and its extraction: game data, never committed
 Original_data_mac/
+
+# Macintosh disk image of the original (copyrighted, never committed)
 PoP_Mac/
