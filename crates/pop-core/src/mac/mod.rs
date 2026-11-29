@@ -195,7 +195,7 @@ impl Mac {
             ("PV.DAT", 850, &[850], &[850]),
             ("PV.DAT", 900, &[900], &[900]),
             ("PV.DAT", 950, &[950], &[950]),
-            ("PV.DAT", 960, &[960], &[]),
+            ("PV.DAT", 960, &[950], &[]), // Chamber2: slots index-aligned with DOS 950+i (hourglass 953..959, sand 960..962)
             // tiles: slot i is DOS 200 + i and 1200 + i (VDUNGEON / VPALACE keep the image under one of the two)
             ("VDUNGEON.DAT", 1200, &[200, 1200], &[200]),
             ("VPALACE.DAT", 2200, &[200, 1200], &[200]),

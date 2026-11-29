@@ -137,6 +137,24 @@ fn floor_z(line: f32) -> f32 {
 /// Torch x (ds:0E08/0E0C) and flame bottom line.
 const TORCH_X: [f32; 2] = [93.0, 211.0];
 const TORCH_BOTTOM: f32 = 116.0;
+/// The Mac's picture 951 has the wall lamps painted in (brass cups with horns at x 79/85 and 291/297, rim on line 121): the flame
+/// (a cup centre minus 8, like `TORCH_X`) stands in the cup, its bottom on line 123.
+const MAC_TORCH_X: [f32; 2] = [74.5, 286.5];
+const MAC_TORCH_BOTTOM: f32 = 123.0;
+/// Where the Mac's front column piece (PV 952) fits the picture's right front column (x, line; best match of the pixels, the DOS
+/// piece is drawn at (240, 109)).
+const MAC_PIECE: (usize, usize) = (237, 109);
+
+/// Whether the data is the Macintosh version's (a mounted image, docs/mac.md): its picture 951 is the whole room.
+fn mac() -> bool {
+    pop_core::vfs::mounted().is_some()
+}
+fn torch_x(i: usize) -> f32 {
+    if mac() { MAC_TORCH_X[i] } else { TORCH_X[i] }
+}
+fn torch_bottom() -> f32 {
+    if mac() { MAC_TORCH_BOTTOM } else { TORCH_BOTTOM }
+}
 /// The front columns of PV 951 (a 10 px shaft from y 107 to the screen bottom, x 64..73 and 245..254): shaft left edge
 /// and axis depth. The left one stands in the hole PV 981 leaves for it
 /// (bed transparent at x 64..73, the column shows through: axis in the bed plane z 0.52); the right one is in front of the
@@ -306,6 +324,29 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
     room::spawn_chamber(cmds, &level, 1, ORIGIN, p);
     let o = ORIGIN;
     let pv951 = cut.pv.as_ref().and_then(|d| Some((image::decode(d.get(951)?)?, image::palette(d.get(950)?)?)));
+    let mac = mac();
+    if mac {
+        // Mac data: the Mac's picture 951 is a complete painted room (bed, carpet, floor, arcade, columns, wall lamps), so it is the whole
+        // backdrop, on the plane of the torches; mirrored copies go on to the sides of a wide view. None of the DOS cut-outs is used.
+        cmds.insert_resource(StarMats(vec![]));
+        if let Some((im, pal)) = pv951.as_ref() {
+            let sheet = meshes.add(Rectangle::new(1.0, 1.0));
+            let all: &dyn Fn(usize, usize) -> bool = &|_, _| true;
+            layer(cmds, &sheet, mats, imgs, im, pal, (0, 0, 320, 200), all, -room::ARCADE_Z, 0.0, false);
+            layer(cmds, &sheet, mats, imgs, im, pal, (1, 0, 319, 200), all, -room::ARCADE_Z, 318.0, true);
+            layer(cmds, &sheet, mats, imgs, im, pal, (1, 0, 319, 200), all, -room::ARCADE_Z, -318.0, true);
+            // the right front column's piece (PV 952, 16 x 91, drawn at (240, 109) like the DOS foretable piece, over the picture's
+            // column) in front of the actors on the front columns' plane, so the figures walk behind it
+            if let Some(piece) = cut.pv.as_ref().and_then(|d| image::decode(d.get(952)?)) {
+                let mut canvas = image::Image { width: 320, height: 200, bpp: piece.bpp, pixels: vec![0; 320 * 200] };
+                for y in 0..piece.height.min(200 - MAC_PIECE.1) {
+                    let w = piece.width.min(320 - MAC_PIECE.0);
+                    canvas.pixels[(MAC_PIECE.1 + y) * 320 + MAC_PIECE.0..][..w].copy_from_slice(&piece.pixels[y * piece.width..][..w]);
+                }
+                layer(cmds, &sheet, mats, imgs, &canvas, pal, (MAC_PIECE.0, MAC_PIECE.1, MAC_PIECE.0 + piece.width, MAC_PIECE.1 + piece.height), all, -floor_z(200.0), 0.0, false);
+            }
+        }
+    } else {
     // depths from the picture: the lines the things stand on (floor_z): the front columns on 200, the thin ones on 146, the far
     // floor edge on 144
     let zf = floor_z(200.0);
@@ -382,12 +423,15 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
             room::chamber_box(cmds, p, "stone", Vec3::new(o.x + x - r, o.y, o.z + zf - r), Vec3::new(o.x + x + r, o.y + y1, o.z + zf + r));
         }
     }
+    }
+    let k = far_scale(-room::ARCADE_Z);
     // torches: holder (the level's 346 with original tiles) and the level light (a `TorchLight` like the levels': enhanced mode
     // puts it at the flame's pixels, `room::flicker`; classic keeps the old place)
     let flames = room::chamber_flames(p);
-    for (i, &x) in TORCH_X.iter().enumerate() {
-        let (cx, cy) = far(x + 8.0, TORCH_BOTTOM);
-        if !room::chamber_holder(cmds, p, o + Vec3::new(cx, cy, 0.0), k) {
+    for i in 0..TORCH_X.len() {
+        let x = torch_x(i);
+        let (cx, cy) = far(x + 8.0, torch_bottom());
+        if !mac && !room::chamber_holder(cmds, p, o + Vec3::new(cx, cy, 0.0), k) {
             room::chamber_box(cmds, p, "dark", o + Vec3::new(cx - 0.08, cy - 0.25, room::ARCADE_Z - 0.1), o + Vec3::new(cx + 0.08, cy + 0.02, room::ARCADE_Z + 0.05));
         }
         // the voxel flame's lower left corner (as `render` places it); the light stands 0.17 (a level's offset) in front of the
@@ -397,7 +441,7 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
                 let lo = o.truncate() + Vec2::new(cx + rel.x * k, cy + rel.y * k);
                 (lo, lo.extend(o.z + rel.z + 0.17 * k))
             }
-            None => (Vec2::ZERO, Vec3::new(o.x + cx, o.y + far(x + 8.0, TORCH_BOTTOM - 8.0).1, o.z + room::ARCADE_Z + 0.4)),
+            None => (Vec2::ZERO, Vec3::new(o.x + cx, o.y + far(x + 8.0, torch_bottom() - 8.0).1, o.z + room::ARCADE_Z + 0.4)),
         };
         let classic = o + Vec3::new(cx, cy + 0.6, room::ARCADE_Z + 0.6);
         cmds.spawn((room::torch_light(), room::TorchLight(0, i as u8, 1.0, lo), room::ChamberTorch { i, classic, rest, k, voxel: flames.is_some() }, Transform::from_translation(classic), Chamber));
@@ -405,7 +449,7 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
     // the air (enhanced + atmosphere, fx.rs): dust motes round the torches' glows and embers over the flames, as in a palace room.
     // No light shafts: the chamber has no window in its back wall, the arcade opens onto the night sky, not onto a sun. The
     // set is open, so the dust has no solid tiles (mask 0).
-    let spots: Vec<Vec2> = TORCH_X.iter().map(|&x| { let (cx, cy) = far(x + 8.0, TORCH_BOTTOM); Vec2::new(cx, cy + 0.05) + o.truncate() }).collect();
+    let spots: Vec<Vec2> = (0..TORCH_X.len()).map(|i| { let (cx, cy) = far(torch_x(i) + 8.0, torch_bottom()); Vec2::new(cx, cy + 0.05) + o.truncate() }).collect();
     if let Some((c, size)) = crate::fx::dust_rect(&spots) {
         let mut a = [Vec2::ZERO; 4];
         a[..spots.len()].copy_from_slice(&spots);
@@ -695,14 +739,14 @@ pub fn render(
     for (FlameSprite(i), mut t, mut vis, mut mat, mut mesh) in &mut q.p2() {
         let frame = cs.map_or(((idle / 6 + *i as u32 * 5) % 9) as u8, |cs| cs.torch[*i]);        let shown = match vflames {
             Some((frames, fmat, rel)) => on_set.then(|| {
-                let (fx, fy) = far(TORCH_X[*i] + 8.0, TORCH_BOTTOM);
+                let (fx, fy) = far(torch_x(*i) + 8.0, torch_bottom());
                 let k = far_scale(-room::ARCADE_Z);
                 *t = Transform::from_translation(ORIGIN + Vec3::new(fx + rel.x * k, fy + rel.y * k, rel.z)).with_scale(room::voxel_px() * k);
                 mesh.set_if_neq(Mesh3d(frames[frame as usize % frames.len()].mesh.clone()));
                 fmat.clone()
             }),
             None => on_set.then(|| material(c, &mut imgs, &mut mats, 2, 151 + frame as u16, 150)).flatten().map(|(m, w, h)| {
-                place(&mut t, wx(TORCH_X[*i]), wy(TORCH_BOTTOM), room::ARCADE_Z + 0.2, w, h, false);
+                place(&mut t, wx(if mac() { torch_x(*i) + 8.0 - w / 2.0 } else { TORCH_X[*i] }), wy(torch_bottom()), room::ARCADE_Z + 0.2, w, h, false);
                 m
             }),
         };
