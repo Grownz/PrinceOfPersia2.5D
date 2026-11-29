@@ -268,6 +268,17 @@ instrument bank (6.4); PRINCE.DAT resource 2 (91 bytes) is not loaded by the dev
   padded to the speaker lengths, because the attract loop and the intro scene wait for them (synth test checks the lengths).
 - Outside Playing (title, cutscenes) `audio::drain` counts `busy` down per fixed step, so "until no sound plays" works there.
 
+### 4.1 Which music plays with which data (sound modes)
+
+| data | adlib / synth | soundfont | original |
+|---|---|---|---|
+| DOS | MIDISND through the AdLib driver + OPL2 emulator (bank = PRINCE.DAT 1 of the data folder) | MIDI through the font | digitized/speaker clips, else synthesized |
+| Mac + DOS copy on disk | the Mac MIDI (`Smf::remap_mac(false)`) through the OPL emulator with the DOS bank (`audio::find_bank` looks in POP_DATA, Original_data next to the exe / in the cwd, settings `data_path`) | Mac MIDI through the font (`remap_mac(true)`) | Mac samples, else synthesized |
+| Mac only | no bank: WARN in the log, falls back to the invented jingles of `synth.rs` (stage 2: a sampler) | Mac MIDI through the font | Mac samples, else synthesized |
+
+The log says where the bank came from (`audio: AdLib bank ... from <path>`) or why there is none. The Mac data's own
+PRINCE.DAT (made by the converter) has no resource 1, and the virtual Mac folder hides nothing of the DOS folder.
+
 ## 5. "A sound is playing": death counter and level end
 
 The original waits while **any** sound plays (play_kid `0000:792A`, edge_cases.md 3.2) before each death-counter step, and after

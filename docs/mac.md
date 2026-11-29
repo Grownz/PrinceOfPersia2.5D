@@ -94,8 +94,9 @@ in classic and enhanced mode, sprites and voxels. Guard colours: PRINCE.DAT reso
   factor on `image::Image` and in every place that converts image sizes to world units (86 places in 7 files of pop-app).
 - The Mac art is redrawn, not traced: offsets and sizes differ from DOS by a pixel or two; the DOS draw positions (frame
   table, tile layout code) are used as they are, so some tiles and sprites sit slightly off.
-- Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: the
-  "adlib" and "synth" sound sets play no MIDI music, the "soundfont" set plays it), PC-speaker sounds (IBM_SND1/2), the DOS
+- Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: with
+  a DOS copy found as well (POP_DATA, Original_data, data_path) the "adlib" and "synth" sets play the Mac MIDI through it;
+  Mac only: no OPL music, a warning in the log, the "soundfont" set plays it), PC-speaker sounds (IBM_SND1/2), the DOS
   tile images without a Mac slot (21 per environment: 232, 234, 350, 351, 361..377 of the second palette), PV.DAT 980/981,
   PRINCE.DAT 2, the cutscene palettes as separate resources (all Mac art uses clut 2000), the BW and LC packs (only COLOR
   is converted).

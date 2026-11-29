@@ -92,6 +92,25 @@ fn sound_mode(set: &Settings) -> String {
     std::env::var("POP_SOUND").unwrap_or_else(|_| set.sound.clone())
 }
 
+/// The AdLib bank (PRINCE.DAT resource 1) in the first of `dirs` that has one, with where it came from.
+fn bank_in(dirs: &[std::path::PathBuf]) -> Option<(pop_core::adlib::Bank, std::path::PathBuf)> {
+    dirs.iter().find_map(|d| {
+        let p = d.join("PRINCE.DAT");
+        let dat = Dat::from_bytes(std::fs::read(&p).ok()?).ok()?;
+        Some((pop_core::adlib::Bank::parse(dat.get(1)?)?, p))
+    })
+}
+
+/// The bank for the OPL music: the DOS data folder's own; with the Mac data source (whose PRINCE.DAT has none) a DOS copy
+/// found on disk (POP_DATA, Original_data, settings data_path), so the Mac MIDI plays through the AdLib emulator.
+fn find_bank(dir: &str) -> Option<(pop_core::adlib::Bank, std::path::PathBuf)> {
+    if pop_core::vfs::mounted().is_some() {
+        bank_in(&crate::data_candidates(&Settings::load()))
+    } else {
+        bank_in(&[dir.into()])
+    }
+}
+
 /// Renders every clip of sound set `mode` (the OPL / SoundFont renders take a second or more).
 fn render_clips(mode: &str, soundfont: &str) -> Vec<Option<(Pcm, u32)>> {
     // soundfont: the downloaded SoundFont plays the music; without a usable file it falls back to adlib (log line)
@@ -103,7 +122,15 @@ fn render_clips(mode: &str, soundfont: &str) -> Vec<Option<(Pcm, u32)>> {
     // every set but `original` plays the real melodies from the MIDI files (the synth set's own phrases were invented, docs/audio.md 6.7)
     let opl_music = sf.is_none() && mode != "original";
     let midi: Vec<Dat> = if opl_music || sf.is_some() { ["MIDISND1", "MIDISND2"].iter().filter_map(|f| Dat::open(format!("{dir}/{f}.DAT")).ok()).collect() } else { vec![] };
-    let bank = opl_music.then(|| Dat::open(format!("{dir}/PRINCE.DAT")).ok().and_then(|d| pop_core::adlib::Bank::parse(d.get(1)?))).flatten();
+    let bank = opl_music.then(|| find_bank(&dir)).flatten();
+    if opl_music {
+        match &bank {
+            Some((_, from)) => info!("audio: AdLib bank (PRINCE.DAT resource 1) from {}", from.display()),
+            None if pop_core::vfs::mounted().is_some() => warn!("no AdLib bank (PRINCE.DAT resource 1) found: the Mac data has none and no DOS data folder was found, so music falls back to the built-in effects and jingles (add the DOS files, docs/mac.md)"),
+            None => warn!("no AdLib bank (PRINCE.DAT resource 1) found in {dir}: music falls back to the original/synthesized effects"),
+        }
+    }
+    let bank = bank.map(|b| b.0);
     let t0 = std::time::Instant::now();
     let clips = (0..IDS)
         .map(|id| {
@@ -281,6 +308,43 @@ pub fn keys(
 
 #[cfg(test)]
 mod tests {
+    /// A DAT with `res` (id, payload) entries: index offset, then per resource a checksum byte and the payload.
+    fn fake_dat(res: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut body = vec![0u8; 4];
+        let mut idx = vec![];
+        for (id, p) in res {
+            idx.push((*id, body.len() as u32, p.len() as u16));
+            body.push(0);
+            body.extend(*p);
+        }
+        let at = body.len() as u32;
+        body[..4].copy_from_slice(&at.to_le_bytes());
+        body.extend((idx.len() as u16).to_le_bytes());
+        for (id, off, n) in idx {
+            body.extend(id.to_le_bytes());
+            body.extend(off.to_le_bytes());
+            body.extend(n.to_le_bytes());
+        }
+        body
+    }
+
+    #[test]
+    fn bank_lookup_takes_the_first_folder_with_resource_1() {
+        let root = std::env::temp_dir().join(format!("pop_bank_{}", std::process::id()));
+        let mk = |n: &str, res: Option<&[(u16, &[u8])]>| {
+            let d = root.join(n);
+            std::fs::create_dir_all(&d).unwrap();
+            res.map(|r| std::fs::write(d.join("PRINCE.DAT"), fake_dat(r)).unwrap());
+            d
+        };
+        let bank1: Vec<u8> = [vec![2u8], vec![7u8; 32]].concat();
+        let (none, no_res, ok, later) = (mk("none", None), mk("nores", Some(&[(2, &[1, 2, 3])])), mk("ok", Some(&[(1, &bank1)])), mk("later", Some(&[(1, &[1u8; 17])])));
+        assert!(super::bank_in(&[root.join("missing"), none.clone(), no_res.clone()]).is_none());
+        let (b, from) = super::bank_in(&[none, no_res, ok.clone(), later]).unwrap();
+        assert_eq!((b.0.len(), from), (2, ok.join("PRINCE.DAT")));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn bad_rate_does_not_panic_and_busy_resets() {
         let mut r = vec![1u8, 0, 0, 4, 0, 0, 0, 8, 128, 128, 128, 128]; // type 1, rate 0, 4 samples
