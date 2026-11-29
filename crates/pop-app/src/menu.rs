@@ -888,7 +888,7 @@ mod tests {
             }
             let start = value(&s, o.key);
             let mut t = s.clone();
-            for _ in 0..o.values.len() {
+            for _ in 0..o.values.iter().filter(|v| available(o.key, v)).count() { // "mac" needs the Mac source
                 t = cycle(&t, i, 1);
                 assert!(!value(&t, o.key).is_empty(), "{}", o.key);
             }
