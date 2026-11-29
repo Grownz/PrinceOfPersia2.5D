@@ -298,14 +298,16 @@ fn run_column(im: &image::Image, x0: usize, x1: usize, axis: usize, y0: usize, y
 #[allow(clippy::too_many_arguments)]
 fn layer(cmds: &mut Commands, quad: &Handle<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, im: &image::Image, pal: &[[u8; 3]], rect: (usize, usize, usize, usize), keep: &dyn Fn(usize, usize) -> bool, depth: f32, shift: f32, flip: bool) {
     let (x0, y0, x1, y1) = rect;
-    let (w, h) = (x1 - x0, y1 - y0);
+    // `rect` and `keep` are in DOS px; a 2x picture (the Mac's, `image::decode_native`) gives the sheet its own pixels
+    let s = im.scale;
+    let (w, h) = ((x1 - x0) * s, (y1 - y0) * s);
     let mut rgba = Vec::with_capacity(w * h * 4);
-    for y in y0..y1 {
+    for y in y0 * s..y1 * s {
         for i in 0..w {
-            let x = if flip { x1 - 1 - i } else { x0 + i };
+            let x = if flip { x1 * s - 1 - i } else { x0 * s + i };
             let p = im.pixels[y * im.width + x];
             let c = pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
-            rgba.extend_from_slice(&[c[0], c[1], c[2], if p != 0 && keep(x, y) { 255 } else { 0 }]);
+            rgba.extend_from_slice(&[c[0], c[1], c[2], if p != 0 && keep(x / s, y / s) { 255 } else { 0 }]);
         }
     }
     let mut img = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
@@ -326,6 +328,8 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
     let pv951 = cut.pv.as_ref().and_then(|d| Some((image::decode(d.get(951)?)?, image::palette(d.get(950)?)?)));
     let mac = mac();
     if mac {
+        // drawn at the picture's own 640 x 400 (layout in DOS px)
+        let pv951 = cut.pv.as_ref().and_then(|d| Some((image::decode_native(d.get(951)?)?, image::palette(d.get(950)?)?)));
         // Mac data: the Mac's picture 951 is a complete painted room (bed, carpet, floor, arcade, columns, wall lamps), so it is the whole
         // backdrop, on the plane of the torches; mirrored copies go on to the sides of a wide view. None of the DOS cut-outs is used.
         cmds.insert_resource(StarMats(vec![]));
@@ -337,13 +341,16 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
             layer(cmds, &sheet, mats, imgs, im, pal, (1, 0, 319, 200), all, -room::ARCADE_Z, -318.0, true);
             // the right front column's piece (PV 952, 16 x 91, drawn at (240, 109) like the DOS foretable piece, over the picture's
             // column) in front of the actors on the front columns' plane, so the figures walk behind it
-            if let Some(piece) = cut.pv.as_ref().and_then(|d| image::decode(d.get(952)?)) {
-                let mut canvas = image::Image { width: 320, height: 200, bpp: piece.bpp, pixels: vec![0; 320 * 200], scale: 1 };
-                for y in 0..piece.height.min(200 - MAC_PIECE.1) {
-                    let w = piece.width.min(320 - MAC_PIECE.0);
-                    canvas.pixels[(MAC_PIECE.1 + y) * 320 + MAC_PIECE.0..][..w].copy_from_slice(&piece.pixels[y * piece.width..][..w]);
+            if let Some(piece) = cut.pv.as_ref().and_then(|d| image::decode_native(d.get(952)?)) {
+                let s = piece.scale;
+                let (cw, ch, (px, py)) = (320 * s, 200 * s, (MAC_PIECE.0 * s, MAC_PIECE.1 * s));
+                let mut canvas = image::Image { width: cw, height: ch, bpp: piece.bpp, pixels: vec![0; cw * ch], scale: s };
+                for y in 0..piece.height.min(ch - py) {
+                    let w = piece.width.min(cw - px);
+                    canvas.pixels[(py + y) * cw + px..][..w].copy_from_slice(&piece.pixels[y * piece.width..][..w]);
                 }
-                layer(cmds, &sheet, mats, imgs, &canvas, pal, (MAC_PIECE.0, MAC_PIECE.1, MAC_PIECE.0 + piece.width, MAC_PIECE.1 + piece.height), all, -floor_z(200.0), 0.0, false);
+                let (pw, ph) = (piece.width.div_ceil(s), piece.height.div_ceil(s));
+                layer(cmds, &sheet, mats, imgs, &canvas, pal, (MAC_PIECE.0, MAC_PIECE.1, (MAC_PIECE.0 + pw).min(320), (MAC_PIECE.1 + ph).min(200)), all, -floor_z(200.0), 0.0, false);
             }
         }
     } else {
@@ -540,15 +547,15 @@ fn extend_carpet(im: &image::Image) -> image::Image {
     image::Image { width: nw, height: h, bpp: im.bpp, pixels: px, scale: 1 }
 }
 
-/// Material of an original image: colour 0 transparent, unlit like the level sprites.
+/// Material of an original image and its size in DOS px: colour 0 transparent, unlit like the level sprites.
 fn material(c: &mut Cut, imgs: &mut Assets<Image>, mats: &mut Assets<StandardMaterial>, file: u8, id: u16, pal_id: u16) -> Option<(Handle<StandardMaterial>, f32, f32)> {
     if let Some(m) = c.mats.get(&(file, id)) {
         return Some(m.clone());
     }
     let dat = match file { 0 => c.pv.as_ref(), 1 => c.kid.as_ref(), _ => c.prince.as_ref() }?;
     let pal = image::palette(dat.get(pal_id)?)?;
-    let im = image::decode(dat.get(id)?)?;
-    let im = if (file, id) == (0, 981) { extend_carpet(&im) } else { im };
+    // at its own resolution (the Mac art at 2x), except the bed, whose carpet is completed in DOS pixels
+    let im = if (file, id) == (0, 981) { extend_carpet(&image::decode(dat.get(id)?)?) } else { image::decode_native(dat.get(id)?)? };
     let rgba: Vec<u8> = im.pixels.iter().flat_map(|&p| {
         let [r, g, b] = pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
         [r, g, b, if p == 0 { 0 } else { 255 }]
@@ -556,7 +563,8 @@ fn material(c: &mut Cut, imgs: &mut Assets<Image>, mats: &mut Assets<StandardMat
     let mut img = Image::new(Extent3d { width: im.width as u32, height: im.height as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
     img.sampler = ImageSampler::nearest();
     let m = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, alpha_mode: AlphaMode::Mask(0.5), cull_mode: None, double_sided: true, ..default() });
-    let e = (m, im.width as f32, im.height as f32);
+    let (w, h) = im.dos_size();
+    let e = (m, w, h);
     c.mats.insert((file, id), e.clone());
     Some(e)
 }
