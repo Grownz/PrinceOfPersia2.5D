@@ -68,6 +68,9 @@ pub struct Objects {
 pub const JAW_SHEAR: f32 = 0.6;
 pub const JAW_XREF: f32 = 31.0;
 
+/// Number of door models of the Mac (one per modifier 0..=43); the DOS has `panel_slices(0) + 1` = 8.
+pub const MAC_PANELS: u8 = 44;
+
 /// Exit door: slices of 233 stacked on the bottom piece 234 at modifier `m` (0 closed .. 43 open), as room.rs drew them
 /// flat: the bottom edge m px above the floor, slices up to the frame top (EXIT_FRAME_H, 6-px slices).
 pub fn panel_slices(m: u8) -> usize {
@@ -261,6 +264,15 @@ fn load_objects(dat: &Dat, pal: &[[u8; 3]], meshes: &mut Assets<Mesh>) -> (Objec
                 parts.push((&b, b.height));
                 let (w, h, px) = stack(&parts);
                 add(VoxelModel::plate(w, h, &px, 1.0, relief(1.5)))
+            })
+            .collect();
+    }
+    // Mac: the door is one image 233 (no bottom slice 234), one model per modifier 0..=43: its lower part up to the frame top
+    if let (Some(s), None) = (img(233), img(234)) {
+        o.panels = (0..=MAC_PANELS as usize - 1)
+            .map(|m| {
+                let vis = (EXIT_FRAME_H - m).min(s.height);
+                add(VoxelModel::plate(s.width, vis, &s.pixels[(s.height - vis) * s.width..], 1.0, relief(1.5)))
             })
             .collect();
     }

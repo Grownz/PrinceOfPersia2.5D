@@ -41,6 +41,8 @@ pub struct Palette {
     tiles: [Option<TileSet>; 2],
     /// slab box for each floor texture: top face = the surface rows, the other faces = the lip rows (`slab_cube`)
     slab_mesh: HashMap<AssetId<StandardMaterial>, Handle<Mesh>>,
+    /// Mac exit door [dungeon, palace]: the whole-door image 233 cut off at the frame top, one box per modifier 0..=43 (`door_cube`)
+    door_cut: [Vec<Handle<Mesh>>; 2],
     /// voxel skeleton and potions (None: procedural)
     items: Option<crate::items::Items>,
 }
@@ -67,6 +69,11 @@ impl Palette {
             let h = by_split.entry(split.to_bits()).or_insert_with(|| meshes.add(slab_cube(split))).clone();
             slab_mesh.insert(id, h);
         }
+        // the Mac has no bottom slice 234: its door is one image 233, raised by the modifier and cut off at the frame top
+        let door_cut = tiles.each_ref().map(|t| match t.as_ref().and_then(|t| t.img(233).filter(|_| t.img(234).is_none())) {
+            Some(d) => (0..=43).map(|by| meshes.add(door_cube((crate::tiles::EXIT_FRAME_H as f32 - by as f32).min(d.h) / d.h))).collect(),
+            None => vec![],
+        });
         let mut m = |r, g, b| mats.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, ..default() });
         Palette {
             cube: meshes.add(textured_cube()),
@@ -80,6 +87,7 @@ impl Palette {
             flame: mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.6, 0.1), emissive: LinearRgba::rgb(8.0, 3.0, 0.5), ..default() }),
             tiles,
             slab_mesh,
+            door_cut,
             items,
         }
     }
@@ -112,6 +120,16 @@ fn slab_cube(split: f32) -> Mesh {
     let nrm = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|a| a.as_float3()).unwrap_or_default().to_vec();
     let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0).cloned() else { return mesh };
     let uv: Vec<[f32; 2]> = uv.iter().zip(&nrm).map(|(t, n)| if n[1] != 0.0 { [t[0], t[1] * split] } else { [t[0], split + t[1] * (1.0 - split)] }).collect();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    mesh
+}
+
+/// The unit cube showing only the lower `frac` of its image (a door raised into its frame).
+fn door_cube(frac: f32) -> Mesh {
+    let mut mesh = textured_cube();
+    let nrm = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|a| a.as_float3()).unwrap_or_default().to_vec();
+    let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0).cloned() else { return mesh };
+    let uv: Vec<[f32; 2]> = uv.iter().zip(&nrm).map(|(t, n)| if n[1] != 0.0 { *t } else { [t[0], 1.0 - frac + t[1] * frac] }).collect();
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
     mesh
 }
@@ -957,6 +975,13 @@ fn tile(b: &mut B, x: f32, y: f32, t: TileRef, lift: f32, idx: u8) {
                         if let Some(s) = piece(Role::Stairs).filter(|_| !b.start_room) {
                             b.sprite(&s, Vec3::new(mid - px_w(s.w) / 2.0, y, -0.325));
                         }
+                        if let (Some(sl), None, Some(cut)) = (piece(Role::DoorSlice), piece(Role::DoorBottom), b.p.door_cut[b.palace as usize].get(t.modifier.min(43) as usize)) {
+                            // Mac: the whole door, its bottom edge `modifier` px above the floor, cut off at the frame top
+                            let by = t.modifier.min(43) as f32;
+                            let vis = (crate::tiles::EXIT_FRAME_H as f32 - by).min(sl.h);
+                            let lo = Vec3::new(mid - px_w(sl.w) / 2.0, y + px_h(by), -0.315);
+                            b.put_mesh(cut.clone(), &sl.mat, lo, lo + Vec3::new(px_w(sl.w), px_h(vis), 0.004));
+                        }
                         if let (Some(sl), Some(bot)) = (piece(Role::DoorSlice), piece(Role::DoorBottom)) {
                             // modifier 0 closed .. 43 open: the panel's bottom edge is that many px above the floor
                             let (x0, mut by) = (mid - px_w(sl.w) / 2.0, t.modifier.min(43) as f32);
@@ -1157,7 +1182,8 @@ fn exit_voxel(b: &mut B, x: f32, y: f32, t: TileRef, f: &Tex) {
         if let Some(s) = o.stairs.as_ref().filter(|_| !b.start_room) {
             b.object(s, &items.mat, Vec3::new(mid - px_w(s.w as f32) / 2.0, y, EXIT_Z[2]), 1.0);
         }
-        if let Some(p) = o.panels.get(crate::items::panel_slices(t.modifier)) {
+        // (Mac: one model per modifier)
+        if let Some(p) = o.panels.get(if o.panels.len() == crate::items::MAC_PANELS as usize { t.modifier.min(43) as usize } else { crate::items::panel_slices(t.modifier) }) {
             b.object(p, &items.steel, Vec3::new(mid - px_w(p.w as f32) / 2.0, y + px_h(t.modifier.min(43) as f32), EXIT_Z[1]), 1.0);
         }
     }

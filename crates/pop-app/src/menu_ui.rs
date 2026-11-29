@@ -530,7 +530,7 @@ fn view(m: &Menu, idx: usize, row: Row, set: &Settings) -> View {
         Row::Font(i) => {
             let fi = menu::font_info(i, set, &menu::dl_status(i));
             let nb = fi.btns.len();
-            View { focus, wide: true, label: fi.title, sub: fi.sub, sub_warn: fi.warn, value: fi.status, bar: fi.bar, btns: fi.btns.iter().map(|b| b.label()).collect(), btn_focus: focus.then(|| m.sub.min(nb - 1)), ..default() }
+            View { focus, wide: true, label: fi.title, sub: fi.sub, sub_warn: fi.warn, value: fi.status, bar: fi.bar, btns: fi.btns.iter().map(|b| b.label()).collect(), btn_focus: focus.then(|| m.sub.min(nb.saturating_sub(1))), ..default() }
         }
     }
 }

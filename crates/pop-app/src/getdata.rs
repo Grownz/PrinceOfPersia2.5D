@@ -145,8 +145,18 @@ pub fn short_name(i: usize) -> &'static str {
     if i == PC { "PC (DOS) version" } else { "Macintosh version" }
 }
 
+/// The game in use was found, but not in the folder this module installs into (POP_DATA / POP_MAC_IMG / data_path / the
+/// current folder): the user's own files, which `delete` (it only looks in `dest`) must never be offered for.
+pub fn external(i: usize) -> bool {
+    is_external(crate::source_found(GAMES[i].id), installed(i))
+}
+
+fn is_external(found: bool, in_dest: bool) -> bool {
+    found && !in_dest
+}
+
 pub fn ask_delete(i: usize) {
-    if status(i) == Status::Installed {
+    if status(i) == Status::Installed && !external(i) {
         set(i, Some(Status::ConfirmDelete));
     }
 }
@@ -290,6 +300,11 @@ mod tests {
     fn only_game_files_are_kept() {
         assert!(wanted("LEVELS.DAT") && wanted("prince.exe") && wanted("VDUNGEON.DAT"));
         assert!(!wanted("INSTALL.EXE") && !wanted("INSTALL.PDM") && !wanted("DESKTOPD.CFG") && !wanted("PRINCE.PDM"));
+    }
+
+    #[test]
+    fn external_data_is_not_ours_to_delete() {
+        assert!(is_external(true, false) && !is_external(true, true) && !is_external(false, false));
     }
 
     #[test]

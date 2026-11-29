@@ -400,7 +400,7 @@ fn game_info(g: usize, st: &Status) -> FontInfo {
             if !crate::source_found(game.id) {
                 (sub, warn) = ("Downloaded. Restart the game to use it.".into(), true);
             }
-            "installed".into()
+            if getdata::external(g) { "in use (external)" } else { "installed" }.into()
         }
         Status::ConfirmDelete => {
             let (what, dir) = (if g == getdata::PC { "the game's .DAT files and PRINCE.EXE" } else { "the disk image" }, getdata::dest(g));
@@ -412,7 +412,12 @@ fn game_info(g: usize, st: &Status) -> FontInfo {
             "failed".into()
         }
     };
-    FontInfo { title: game.name.to_string(), sub, warn, status, bar, btns: font_buttons(st) }
+    let mut btns = font_buttons(st);
+    if *st == Status::Installed && getdata::external(g) {
+        // the user's own files outside Original_data / Original_data_mac: shown, never deletable from here
+        (sub, warn, btns) = ("In use from a folder outside the game's own download folder (POP_DATA / POP_MAC_IMG / data_path). This app does not delete it.".into(), false, vec![]);
+    }
+    FontInfo { title: game.name.to_string(), sub, warn, status, bar, btns }
 }
 
 pub fn font_info(i: usize, s: &Settings, st: &Status) -> FontInfo {

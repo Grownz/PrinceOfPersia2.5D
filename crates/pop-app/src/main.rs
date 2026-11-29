@@ -120,6 +120,18 @@ fn mac_candidates() -> Vec<PathBuf> {
     v
 }
 
+/// The "Searched" lines of the missing-data window: every DOS folder and every Mac place tried (relative paths shown
+/// against the current folder, which is what they mean).
+fn searched(pc: &[PathBuf], mac: &[PathBuf]) -> Vec<String> {
+    let abs = |p: &PathBuf| std::env::current_dir().map_or(p.clone(), |c| c.join(p));
+    let dos = pc.iter().map(|p| match (p.is_dir(), missing_files(p)) {
+        (true, m) => format!("  DOS: {} (missing files: {})", abs(p).display(), m.join(", ")),
+        _ => format!("  DOS: {} (not found)", abs(p).display()),
+    });
+    let mac = mac.iter().map(|p| format!("  Mac: {} ({})", abs(p).display(), if p.exists() { "no usable disk image" } else { "not found" }));
+    dos.chain(mac).collect()
+}
+
 /// Whether to use the Mac image, given which sources were found and the choice ("pc" / "mac"); None = both found and
 /// nothing chosen (ask).
 fn use_mac(pc: bool, mac: bool, pick: Option<&str>) -> Option<bool> {
@@ -195,13 +207,7 @@ fn main() {
         }
     }
     let Some(dir) = DATA.get().map(PathBuf::from).or(pc) else {
-        let tried: Vec<String> = candidates
-            .iter()
-            .map(|p| match (p.is_dir(), missing_files(p)) {
-                (true, m) => format!("  {} (missing files: {})", p.display(), m.join(", ")),
-                _ => format!("  {} (not a folder)", p.display()),
-            })
-            .collect();
+        let tried = searched(&candidates, &mac_candidates());
         let msg = format!(
             "Game data not found. This remake needs your own copy of Prince of Persia: the DOS files (a folder with {}) or the Macintosh disk image.\nPut them in a folder named Original_data (DOS) or Original_data_mac (Macintosh) next to the exe, set POP_DATA / POP_MAC_IMG, or set \"data_path\" in {}.\nSearched:\n{}",
             REQUIRED.join(", "), Settings::path().display(), tried.join("\n")
@@ -342,28 +348,37 @@ struct DataMsg(String);
 /// Both the DOS files and a Mac disk image were found and no choice is saved: a window like the missing-data one asks which
 /// to use (1 / 2), saves it in settings.json ("data_source") and starts the app again.
 fn choose_source(set: Settings, pc: PathBuf, mac: PathBuf) {
-    let msg = format!(
-        "Two copies of the original game were found:\n\n  1 = PC (DOS): {}\n  2 = Macintosh: {}\n\nPress 1 or 2 to choose. The choice is saved in settings.json; Settings > Graphics > Original data changes it later.\nEsc = quit.",
-        pc.display(),
-        mac.display()
-    );
+    let lines = [format!("1 = PC (DOS): {}", pc.display()), format!("2 = Macintosh: {}", mac.display())];
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Prince of Persia x64 - original data".into(), ..default() }), ..default() }).set(bevy::log::LogPlugin { custom_layer: log_file_layer, ..default() }))
-        .insert_resource(DataMsg(msg))
         .insert_resource(set)
-        .add_systems(Startup, |mut cmds: Commands, msg: Res<DataMsg>| {
+        .add_systems(Startup, move |mut cmds: Commands| {
             cmds.spawn(Camera2d);
-            cmds.spawn((Text::new(msg.0.clone()), TextFont::from_font_size(18.0), Node { margin: UiRect::all(Val::Px(24.0)), ..default() }));
+            let text = |s: &str| (Text::new(s), TextFont::from_font_size(18.0));
+            cmds.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::all(Val::Px(24.0)), row_gap: Val::Px(8.0), align_items: AlignItems::FlexStart, ..default() }).with_children(|p| {
+                p.spawn(text("Two copies of the original game were found. Click one or press 1 / 2:"));
+                // the lines are buttons: a click picks like the key (choose_ui)
+                for (pick, line) in ["pc", "mac"].into_iter().zip(&lines) {
+                    p.spawn((ChoiceBtn(pick), BackgroundColor(Color::srgb(0.2, 0.2, 0.3)), Node { padding: UiRect::all(Val::Px(6.0)), ..default() })).with_child(text(line));
+                }
+                p.spawn(text("The choice is saved in settings.json; Settings > Graphics > Original data changes it later.\nEsc = quit."));
+            });
         })
         .add_systems(Update, (choose_ui, screenshot_and_quit))
         .run();
 }
 
-fn choose_ui(k: Res<ButtonInput<KeyCode>>, mut set: ResMut<Settings>, mut exit: MessageWriter<AppExit>) {
+/// A line of the choice window: "pc" / "mac".
+#[derive(Component)]
+struct ChoiceBtn(&'static str);
+
+fn choose_ui(k: Res<ButtonInput<KeyCode>>, mb: Res<ButtonInput<MouseButton>>, win: Single<&Window>, hits: Query<(&ChoiceBtn, &ComputedNode, &UiGlobalTransform)>, mut set: ResMut<Settings>, mut exit: MessageWriter<AppExit>) {
     let pick = if k.any_just_pressed([KeyCode::Digit1, KeyCode::Numpad1]) {
         "pc"
     } else if k.any_just_pressed([KeyCode::Digit2, KeyCode::Numpad2]) {
         "mac"
+    } else if let Some((b, ..)) = win.physical_cursor_position().filter(|_| mb.just_pressed(MouseButton::Left)).and_then(|c| hits.iter().find(|(_, cn, tf)| cn.contains_point(**tf, c))) {
+        b.0
     } else {
         if k.just_pressed(KeyCode::Escape) {
             exit.write(AppExit::Success);
@@ -698,6 +713,13 @@ mod tests {
         use super::use_mac;
         assert_eq!((use_mac(true, false, Some("mac")), use_mac(false, true, Some("pc")), use_mac(false, false, None)), (Some(false), Some(true), Some(false)));
         assert_eq!((use_mac(true, true, None), use_mac(true, true, Some("mac")), use_mac(true, true, Some("pc"))), (None, Some(true), Some(false)));
+    }
+
+    #[test]
+    fn searched_lists_dos_and_mac_places() {
+        let s = super::searched(&["Original_data".into()], &["Original_data_mac".into()]).join("\n");
+        assert!(s.contains("DOS: ") && s.contains("Original_data (not found)") && s.contains("Mac: ") && s.contains("Original_data_mac (not found)"));
+        assert!(!s.contains("not a folder"));
     }
 
     #[test]

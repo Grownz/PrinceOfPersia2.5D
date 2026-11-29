@@ -285,11 +285,11 @@ impl Mac {
         Some(files.into_iter().collect())
     }
 
-    /// PRINCE.DAT resource 10 for the Mac: 8 guard colours, each a 256-entry palette like `palette8` (8-bit RGB) with the 13 entries from
-    /// clut 3000 + c put at index 105 (INFERRED: the skin entries 105 / 106 start the range; not checked against the game).
+    /// PRINCE.DAT resource 10 for the Mac: guard colours 1..=7 (slice c - 1; colour 0 is the default palette), each a 256-entry palette like `palette8` (8-bit RGB) with the 13 entries from
+    /// clut 3000 + c put at index 105 (the game copies clut 3000 + the level's colour byte: CopyPalette(src, dst, 105, 105, 13)).
     fn guard_colours(&self, base: &[[u8; 3]]) -> Vec<u8> {
         let mut out = Vec::new();
-        for c in 0..8 {
+        for c in 1..8 {
             let mut p = pal256(base);
             for (k, e) in self.clut(3000 + c).unwrap_or_default().into_iter().enumerate() {
                 if let Some(slot) = p.get_mut(GUARD_COLOUR_AT + k) {

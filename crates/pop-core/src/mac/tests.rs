@@ -101,6 +101,19 @@ fn instruments_are_complete() {
 }
 
 #[test]
+fn guard_colour_c_uses_clut_3000_plus_c() {
+    let Some(m) = open_or_skip() else { return };
+    let base = m.clut(2000).unwrap();
+    let g = m.guard_colours(&base);
+    assert_eq!(g.len(), 7 * 3 * 256);
+    for c in [1usize, 7] {
+        let want = m.clut(3000 + c as i16).unwrap();
+        let o = 3 * 256 * (c - 1) + 3 * GUARD_COLOUR_AT;
+        assert_eq!(&g[o..o + 3 * 13], &want[..13].iter().flatten().copied().collect::<Vec<u8>>()[..], "colour {c}");
+    }
+}
+
+#[test]
 fn tables_and_sequences_match_dos() {
     let Some(m) = open_or_skip() else { return };
     let e = crate::exe::Exe::from_bytes(m.exe().unwrap()).unwrap();
@@ -130,7 +143,7 @@ fn tables_and_sequences_match_dos() {
         out
     };
     let differ: Vec<usize> = (1..=crate::exe::SEQUENCES).filter(|&n| trace(&e, n) != trace(&d, n)).collect();
-    // the Mac's own changes: 27 (another start), 70 and 100 (later ops), 111 (a step of 13 instead of 12)
+    // only 27 (no caller), 100 (Dx 16 + 3 instead of 15) and 111 (Dx 12 instead of 13) differ; 70 is a loop-unrolling artifact of this trace
     assert!(differ.len() <= 4, "sequences differing from DOS: {differ:?}");
     let (ms, ds) = (e.sound_priorities(), d.sound_priorities());
     assert_eq!(ms.iter().zip(&ds).filter(|(a, b)| a != b).count(), 1, "the Mac lowers sound 24's priority only");

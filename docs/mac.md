@@ -42,7 +42,7 @@ Nothing is written to disk. `Mac::files` converts the image into the DOS file na
 
 | DOS file | made from | how |
 |---|---|---|
-| LEVELS.DAT 2000..2015 | `LEVL` 0..15 (2304 B) | bytes 0..2119 + 2136..2304 + 18 zero bytes; equal to DOS in every byte that is read (the golden hashes match: `level_golden_mac`) |
+| LEVELS.DAT 2000..2015 | `LEVL` 0..15 (2304 B) | bytes 0..2119 + 2136..2304 + 18 zero bytes (a 17-byte shift); all 16 levels are byte-identical to DOS in every byte that is read (the golden hashes match: `level_golden_mac`) |
 | DIGISND1.DAT 10000+n | `snd ` 5000+n, `csnd` 5000+n | `snd `: the sampled header's 8-bit samples as stored; `csnd`: u32 length + LZSS (flag 1 = literal, match `len = (b1>>4)+3`, `dist = 4096-((b1&15)<<8|b2)`), 36-byte header, signed deltas from 60. Rate 11127 Hz. Sound 15 loops (type 0x81). Effects 0..23, 38, 44..49, 51 |
 | MIDISND1.DAT 10000+n | `MIDI` 4000+n | SMF as stored; 4057 = cue 56 (4056 and 4060 have no DOS cue). `Smf::remap_mac` maps the 28 Mac instruments to AdLib patches / General MIDI programs (table approved by ear) |
 | MACSND.DAT 10000+n | `INST` n (0..27) + the `snd ` it names | the 28 sampled instruments of the music for the sampler (docs/audio.md 4.1): u32 LE rate, loop start, loop end, root key, base note, 8-bit unsigned samples; none for the dummies 12 and 25 |
@@ -62,7 +62,7 @@ release:
 | cutscene frames (86) | 6935 | same | identical |
 | sword positions (51) | 7452 | 4 bytes: image, dx, dy, unused | Mac values (the Mac swords are drawn differently) |
 | sound priorities (57) | 8922 | 1 byte per sound | one difference: sound 24 |
-| sequence code | 23914..26316 | DOS opcodes; jump = `FF label` / `F7 label`, padded to an even address | 110 of 114 sequences do the same as DOS; 27, 70, 100, 111 differ (Mac changes, e.g. a step of 13 instead of 12 in 111) |
+| sequence code | 23914..26316 | DOS opcodes; jump = `FF label` / `F7 label`, padded to an even address | 111 of 114 sequences do the same as DOS; only 27, 100, 111 differ (70 is a loop-unrolling artifact of the comparison). 27 has no caller; 100 has Dx 16 + 3 instead of 15, 111 Dx 12 instead of 13; the frame tables are identical, so likely retuned to the redrawn art |
 | label table | 26316 | u32 A5-relative pointer per label (169), entry 0 unused | - |
 | sequence starts | after the labels | 1 byte per sequence: its label | - |
 
@@ -78,7 +78,7 @@ blocks. A block is LZSS-packed (flag 1 = match: big-endian word, `len = (w>>12)+
 row). All 820 colour shapes decode. Pixels index clut 2000 (201 entries).
 
 Block -> DOS ids: 400 -> KID.DAT 400+i; 1750/2750/3750/4750/5750 -> GUARD/SKEL/FAT/SHADOW/VIZIER 750+i; 150 -> PRINCE.DAT
-150+i (torch flames, sword gleam, potions, sparkles); 700 -> PRINCE.DAT 700+i (swords, index-aligned, unverified); 40/50 ->
+150+i (torch flames, sword gleam, potions, sparkles); 700 -> PRINCE.DAT 700+i (swords, index pairing verified: slots 1..34 = DOS 701..734; the blade angle differs by 12.6 degrees on average at shift 0, 19..25 degrees at the other shifts); 40/50 ->
 TITLE.DAT; 800/850/900/950/960 -> PV.DAT; 1200 / 2200 (dungeon / palace tiles) -> 200+i and 1200+i (measured: the slots
 match the DOS images at both bases by size ratio 2.0); 1360 / 2360 -> 360+i.
 
@@ -119,8 +119,11 @@ Who draws at 2x (`decode_native`; positions and sizes stay in DOS px, a 2x image
 Still at the DOS size: the voxel figures (built from `decode`), the voxel objects and columns, the items (potions, floor sword,
 skeleton, bubbles, voxel flames: items.rs), the DOS chamber's bed (its carpet is completed in DOS pixels) and the minimap (a
 half-size thumbnail of the room: 2x art would only change its box filter, not add detail). Measured on level 1 / 4 in enhanced
-mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms before, 5.71..5.74 / 7.09..7.11 ms after. Guard colours: PRINCE.DAT resource 10 holds 8 whole palettes, each clut
-2000 with the 13 entries of clut 3000+c at index 105 (the guard shapes use exactly the indices 103..117, almost all 105..117, and clut 3000+c entries 0/1 are the skin tones of 105/106: the range fits; which c matches which DOS colour is not verified).
+mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms before, 5.71..5.74 / 7.09..7.11 ms after. 
+Guard colours: the Mac copies clut 3000 + c for the level's guard-colour byte c (0..7, no subtraction; cluts 3000..3007 are preloaded;
+`CopyPalette(src, dst, 105, 105, 13)`, found by disassembly). PRINCE.DAT resource 10 holds the 7 whole palettes of colours 1..7
+(`Mac::guard_colours`), each clut 2000 with the 13 entries of clut 3000 + c at index 105 (slice c - 1, as the DOS slices); colour 0 is the
+default palette. Colour 0 for the fat guard and Jaffar is not traced. Test `guard_colour_c_uses_clut_3000_plus_c`.
 
 ## Limits of the prototype
 
@@ -131,9 +134,13 @@ mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms b
 - Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: with
   a DOS copy found as well (POP_DATA, Original_data, data_path) the "adlib" and "synth" sets play the Mac MIDI through it;
   Mac only: no OPL music, the Mac sampler plays the music instead: the "mac" set "Mac samples", and "adlib" / "synth" fall back to it; the "soundfont" set plays it too), PC-speaker sounds (IBM_SND1/2), the DOS
-  tile images without a Mac slot (21 per environment: 232, 234, 350, 351, 361..377 of the second palette), PV.DAT 980/981,
+  tile images without a Mac slot (dungeon 232, 234, 350, 351, 371..377; palace 232, 234, 350, 351. 232, 350 and 351 are unreferenced in DOS too; 371..377 are the dungeon's wall joint and crack marks, never drawn on the Mac; 234 is the exit door's bottom slice, see the next point), PV.DAT 980/981,
   PRINCE.DAT 2, the cutscene palettes as separate resources (all Mac art uses clut 2000), the BW and LC packs (only COLOR
   is converted).
+- Exit door: on the Mac tile image 233 is the whole door (32 x 54 dungeon, 35 x 55 palace) and 234 does not exist, so `room.rs` / `items.rs`
+  draw it as one panel raised by the modifier (0..43 DOS px, as the DOS slice stack), cut off at the frame top (the 47 px of `EXIT_FRAME_H`),
+  one cut box per modifier for the flat style (`door_cube`), one voxel plate per modifier for the voxel style (`MAC_PANELS`). With the flat
+  style the Mac's lintel (238 / 240) is not drawn (not investigated), so the cut edge shows. The DOS path is unchanged.
 - Palace walls: the DOS wall pattern (brick rectangles from palette 360 indices 1..4 / 6..9 plus the speckle strips) is kept,
   but with the Mac data its colours come from the Mac's own palace wall block (VPALACE 361 = PalaceBlocks slot 1, the
   sandstone tones of at least 5 %) and strips (`tiles::mac_wall_palette`, also the minimap). The brick layout is the DOS
