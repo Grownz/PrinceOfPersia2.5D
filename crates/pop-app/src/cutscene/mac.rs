@@ -72,7 +72,8 @@ pub fn labels(im: &Image, pal: &[[u8; 3]]) -> Vec<u8> {
             let mut last: Option<(usize, usize)> = None;
             for y in (0..h).filter(|&y| (rows.0..rows.1).contains(&line(y))) {
                 let Some(&(_, lo, hi)) = bands.iter().find(|b| line(y) < b.0) else { continue };
-                let ok = |x: usize| lab[y * w + x] == u8::MAX && (lo..=hi).contains(&(cx(x) - axis)) && column_colour(rgb(x, y));
+                // on the floor its dark tile lines are not the column's (they ring the voxel bases in black)
+                let ok = |x: usize| lab[y * w + x] == u8::MAX && (lo..=hi).contains(&(cx(x) - axis)) && column_colour(rgb(x, y)) && (line(y) < FLOOR_TOP || rgb(x, y)[0] > 60);
                 let run = ok(ax).then(|| {
                     let (mut a, mut b) = (ax, ax);
                     while a > 0 && ok(a - 1) {
