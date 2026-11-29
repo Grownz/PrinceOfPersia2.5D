@@ -45,6 +45,7 @@ Nothing is written to disk. `Mac::files` converts the image into the DOS file na
 | LEVELS.DAT 2000..2015 | `LEVL` 0..15 (2304 B) | bytes 0..2119 + 2136..2304 + 18 zero bytes; equal to DOS in every byte that is read (the golden hashes match: `level_golden_mac`) |
 | DIGISND1.DAT 10000+n | `snd ` 5000+n, `csnd` 5000+n | `snd `: the sampled header's 8-bit samples as stored; `csnd`: u32 length + LZSS (flag 1 = literal, match `len = (b1>>4)+3`, `dist = 4096-((b1&15)<<8|b2)`), 36-byte header, signed deltas from 60. Rate 11127 Hz. Sound 15 loops (type 0x81). Effects 0..23, 38, 44..49, 51 |
 | MIDISND1.DAT 10000+n | `MIDI` 4000+n | SMF as stored; 4057 = cue 56 (4056 and 4060 have no DOS cue). `Smf::remap_mac` maps the 28 Mac instruments to AdLib patches / General MIDI programs (table approved by ear) |
+| MACSND.DAT 10000+n | `INST` n (0..27) + the `snd ` it names | the 28 sampled instruments of the music for the sampler (docs/audio.md 4.1): u32 LE rate, loop start, loop end, root key, base note, 8-bit unsigned samples; none for the dummies 12 and 25 |
 | PRINCE.EXE (tables only) | `DATA` 0 + `ZERO` 0 | see "Tables" |
 | KID, GUARD, FAT, SKEL, SHADOW, VIZIER, PRINCE, TITLE, PV, VDUNGEON, VPALACE .DAT; GUARD1/2.DAT | `SHPD`/`SHPT` of Persia(COLOR) | see "Graphics" |
 
@@ -128,7 +129,7 @@ mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms b
   table, tile layout code) are used as they are, so some tiles and sprites sit slightly off.
 - Missing on the Mac (no equivalent, the app falls back or leaves it out): the AdLib instrument bank (PRINCE.DAT 1: with
   a DOS copy found as well (POP_DATA, Original_data, data_path) the "adlib" and "synth" sets play the Mac MIDI through it;
-  Mac only: no OPL music, a warning in the log, the "soundfont" set plays it), PC-speaker sounds (IBM_SND1/2), the DOS
+  Mac only: no OPL music, the Mac sampler plays the music instead: the "mac" set "Mac samples", and "adlib" / "synth" fall back to it; the "soundfont" set plays it too), PC-speaker sounds (IBM_SND1/2), the DOS
   tile images without a Mac slot (21 per environment: 232, 234, 350, 351, 361..377 of the second palette), PV.DAT 980/981,
   PRINCE.DAT 2, the cutscene palettes as separate resources (all Mac art uses clut 2000), the BW and LC packs (only COLOR
   is converted).

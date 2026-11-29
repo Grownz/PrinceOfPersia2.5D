@@ -40,6 +40,7 @@ mod particles;
 mod perf;
 mod relief;
 mod room;
+mod sampler;
 mod settings;
 mod soundfont;
 #[cfg(feature = "solari")]

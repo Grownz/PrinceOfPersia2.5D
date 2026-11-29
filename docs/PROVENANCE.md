@@ -26,7 +26,9 @@ The character sprites and the title picture shown in the app are decoded at run 
 
 The same holds for the Macintosh version (docs/mac.md): the user's own disk image is read at start-up and converted in
 memory (levels, sounds, music, tables, colour graphics); nothing from it is written to disk, committed or embedded. The
-converter knows only formats and offsets (where a table sits in the Mac globals), no game content.
+converter knows only formats and offsets (where a table sits in the Mac globals), no game content. This includes the Mac
+music sampler (docs/audio.md 4.1): the instrument samples are read from the user's image at run time and rendered in memory;
+no sample, rendered clip or WAV of the original audio is stored in the repository or a release.
 
 ## Sources consulted
 
