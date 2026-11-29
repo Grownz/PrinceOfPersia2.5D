@@ -111,8 +111,9 @@ Who draws at 2x (`decode_native`; positions and sizes stay in DOS px, a 2x image
   normal map from the art as it is, ns 1) instead of 4x, the same texels per DOS px (the Mac atlas is 139 MB instead of 156 MB;
   cs 4 on 2x art would be about 625 MB). Colour statistics (`mac_wall_palette`) and the exit gap use the DOS-size images, as the
   minimap does.
-- Princess chamber (`cutscene::chamber_parts` with Mac data): PV 951 and the column piece 952 at 640 x 400 (`layer` takes the rect
-  in DOS px), and every cutscene sprite material (`cutscene::material`: actors, hourglass, sand, sprite flames).
+- Princess chamber (`cutscene::mac_chamber`): the wall, arcade, pier and floor pieces cut from PV 951 at 640 x 400 (rects in DOS px),
+  and every cutscene sprite material (`cutscene::material`: actors, hourglass, sand, sprite flames). The voxel and flat columns are cut
+  from the DOS-size copy (`image::decode`), like every voxel column.
 
 Still at the DOS size: the voxel figures (built from `decode`), the voxel objects and columns, the items (potions, floor sword,
 skeleton, bubbles, voxel flames: items.rs), the DOS chamber's bed (its carpet is completed in DOS pixels) and the minimap (a
@@ -142,16 +143,47 @@ mode with sprites (POP_BENCH 900 frames, RTX 3090, 1280 x 720): 5.70 / 7.10 ms b
   room: bed with pillows and carpet, perspective floor, arcade, both front columns, the four thin columns, the far wall with its arched
   windows, the left window and two empty brass wall lamps (cups with horns at x 79/85 and 291/297, rim on line 121). The DOS 951 is only
   arcade + black wall + floor, and the remake builds the rest in 3D around DOS pixel coordinates (thin and front column cut-outs, dotted
-  band, black far wall, stars, bed PV 981, palace floor slabs, torch holder). With Mac data (`cutscene::mac()`, a mounted image) that is all
-  skipped and the set is a flat backdrop: 951 whole on the plane of the torches, mirrored sideways for wide views (so the bed repeats
-  mirrored at the far left of a very wide window). Kept: the actors (Mac art), the hourglass and sand (PV 953..962, from Mac block
-  Chamber2, which is index-aligned with DOS 950 + i; it was mapped to 960 before, which put the column piece in the sand stream's
-  place), the flames, embers, dust and `TorchLight`s at the painted cups (`MAC_TORCH_X`, `MAC_TORCH_BOTTOM`), and the right front
-  column piece PV 952 (16 x 91, fitted at (237, 109), in front of the actors, so figures walk behind that column). The left front
-  column and the bed stay behind the actors (the princess lies on the painted bed). Not done for a full 3D Mac chamber: cut the thin
-  and front columns out of the Mac picture (its palette indices differ from DOS, so the DOS index tests do not apply), make the bed and
-  carpet a floor mesh from the picture rows, add torch holders from the Mac wall-lamp art or the cup pixels, and light the backdrop
-  by the torches in enhanced mode (it is unlit: the actors are lit, the room is as painted).
+  band, black far wall, stars, bed PV 981, palace floor slabs, torch holder). With Mac data (`cutscene::mac()`, a mounted image)
+  `cutscene::mac_chamber` builds the same kind of set from the Mac picture instead (`cutscene/mac.rs`):
+  - Measured on the 640 x 400 picture (DOS px = half): the floor's far edge meets the far wall on line 144.5 (picture row 289); the
+    thin columns' shafts are at x 79..86, 210..217, 394..401, 522..529 (axes 41.25, 106.75, 198.75, 262.75 DOS px: 8, 5, 7, 6 px left of
+    the DOS `ARCADE_COLUMNS`), capitals from line 75.5 (under the arches' springing), bases ending on line 149.5; the front shafts at
+    x 120..143 and 477..500 (24 px, axes 65.75 and 244.25), capitals from line 83 (x 97..163 and 457..522), lower capitals
+    113..151, rings, shaft to the screen bottom; the piers above them x 102..147 and 474..519 on lines 0..83 (the right pier is the left
+    one moved 372 px); the lamps' cups at x 160..168 / 584..592 (centres 82 and 294 DOS px). The palette is one clut, so the pieces are
+    told apart by colour and geometry, not by index: a column colour is brown to white (r and g both above b + 15, or white), the far
+    wall is purple and black, the floor tiles pink. Per row the silhouette is the run of column colours around the axis, clamped to
+    the measured half-widths per band (`THIN_BANDS`, `FRONT_BANDS`; on the floor the tiles' dark lines are left out); a row with a dark
+    line across the column takes the row above's run; the front columns are labelled first (the right capital overlaps the fourth thin
+    one's). Above line 75 the column colours are the arcade, the rest is the far wall behind its arches; between lines 75 and 144.5
+    everything else (windows, balustrades, lamps, the pillows' tops) is the far wall; below is the floor.
+  - Perspective: two rows of floor diamonds (picture rows 300 and 381, 78.5 and 134.5 px apart) put the painted horizon on line 93.6
+    and the vanishing point near x 159 (DOS camera: line 100, x 163). The camera stays the DOS one (actors, hourglass, flames are placed
+    with it), and every depth comes from where that camera sees the picture's floor lines (`floor_z`): far wall at `floor_z(144.5)` =
+    -3.69 (DOS `CHAMBER_DEPTH` 3.8), thin columns and the arcade at `floor_z(150)` = -2.44 (DOS `ARCADE_Z` -3.3: the Mac's thin columns
+    stand about 5 lines in front of the wall), front columns and piers at `floor_z(200)` = 2.6 as on DOS. The camera never moves on the set,
+    so every piece lands exactly on its painted pixels; the depths matter for the occlusion of the actors, the light and the shadows.
+    `cutscene::planes` holds the per-source planes (wall, thin columns, torches) and torch positions.
+  - Pieces: the far wall (the picture above line 144.5, columns filled, arcade and piers cut away), the arcade (lines 0..75) and the
+    piers (lines 0..83) as sheets on their planes; the floor (lines 144.5..200, the baked bed, pillows and carpet) as one strip per picture
+    row at the depth of that row (`floor_strips`, the DOS bed mesh generalised); the thin and front columns from the DOS-size picture as
+    voxel (revolved) or flat columns exactly like the DOS set's (`column_assets`, `room::chamber_column`), with procedural tiles as cut-outs
+    of the picture on their planes. The pixels of a column are filled in the wall and floor behind it (`mac::fill`: each half of the gap
+    mirrors its neighbour, so the brick pattern and the tiles go on). The Mac has no separate bed image (PV 980/981); the princess lies on
+    the painted bed and the hourglass stands on the painted carpet as before. The right front column piece PV 952 is no longer used.
+  - Torches: no holders (the lamps are painted); flames (voxel or PRINCE.DAT 151+ sprite), `TorchLight`s, dust and embers stand at the
+    cups on the far wall's plane plus 0.05 (`MAC_TORCH_X`, `MAC_TORCH_BOTTOM`).
+  - Light: the picture pieces carry an unlit and a lit material (`Painted`): classic shows them as painted, enhanced lights them (the torch
+    glow on the wall, the actors' and columns' shadows on the floor, the same atmosphere grade as the rest).
+  - Wide views (beyond the picture's 320 px): the wall (without its lamps, so no flameless cups), the arcade and the piers go on mirrored at
+    the picture's edges, with mirrored thin and front columns in front (those within 100 px); the floor goes on with the plain tiles of the
+    picture's right part (x from 252.5), repeated per row at the painted tile period (`mac::tile_period`), so the bed is never mirrored.
+    The bed and blanket therefore end in a straight cut at the picture's left edge (visible at 16:9 as about 18 px of plain floor left of the
+    bed); the repeated tiles do not line up exactly with the painted ones in the bottom rows.
+  - Limits: the columns are built from the DOS-size picture (voxel columns are), so their texture is half the resolution of the pieces
+    around them; a revolved capital is a body of revolution of the painted outline, so the front capitals look boxier than painted; the
+    filled pixels behind a column show where the voxel silhouette is narrower than the painted one (a pixel or two at the capitals);
+    the title screen draws the chamber behind the title picture (it is not seen).
 - Sword blood uses palette entries 253 / 254 of the Mac palette (unused); potion bubbles take the shape of the Mac
   sparkles (any opaque pixel).
 - Fork reading follows the three extents of the catalog record only (the extents overflow file is not read); enough for the
