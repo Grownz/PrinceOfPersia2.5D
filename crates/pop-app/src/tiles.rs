@@ -262,14 +262,15 @@ pub fn palace_pattern(room: usize) -> [[[u8; 11]; 4]; 3] {
 /// The wall of palace tile (`room`, `row`, `col`) as the VGA palace path draws it (`C3E5..C5BC`): brick rectangles from the room's
 /// colour table (course 0: one 32-px brick, course 1: 16 + 16, course 2: 8 + 24, so the joints of a course run on into the next
 /// column; 20 / 21 / 19 rows), the 3-row base band, and five mono speckle strips picked by the tile's seeded random (ids 363..365 at
-/// x 24, 366..368, 369..371, 372..374 and, on the band, 375..377). `strip(id)` = the strip's image (set pixels = nonzero).
-pub fn palace_wall<'a>(room: usize, row: usize, col: usize, pat: &[[[u8; 11]; 4]; 3], strip: impl Fn(u16) -> Option<&'a image::Image>) -> Vec<u8> {
-    let (w, h) = PALACE_WALL;
+/// x 24, 366..368, 369..371, 372..374 and, on the band, 375..377). `strip(id)` = the strip's image (set pixels = nonzero) at scale
+/// `k`, the pixels per DOS pixel of the result (`PALACE_WALL` times k; the Mac strips at 2x).
+pub fn palace_wall<'a>(room: usize, row: usize, col: usize, pat: &[[[u8; 11]; 4]; 3], strip: impl Fn(u16) -> Option<&'a image::Image>, k: usize) -> Vec<u8> {
+    let (w, h) = (PALACE_WALL.0 * k, PALACE_WALL.1 * k);
     let (c, col) = (&pat[row.min(2)], col.min(9));
     let mut px = vec![0u8; w * h];
     let mut fill = |y0: usize, y1: usize, x0: usize, x1: usize, colour: u8| {
-        for y in y0..y1 {
-            px[y * w + x0..y * w + x1].fill(colour - 96);
+        for y in y0 * k..y1 * k {
+            px[y * w + x0 * k..y * w + x1 * k].fill(colour - 96);
         }
     };
     fill(0, 20, 0, 32, c[0][col]);
@@ -284,7 +285,7 @@ pub fn palace_wall<'a>(room: usize, row: usize, col: usize, pat: &[[[u8; 11]; 4]
         let Some(im) = strip(base + r.next(2) as u16) else { continue };
         for y in 0..im.height {
             for xx in 0..im.width {
-                let (dx, dy) = (x + xx as i32, bottom - im.height as i32 + 1 + y as i32);
+                let (dx, dy) = (x * k as i32 + xx as i32, (bottom + 1) * k as i32 - im.height as i32 + y as i32);
                 if im.pixels[y * im.width + xx] != 0 && (0..w as i32).contains(&dx) && (0..h as i32).contains(&dy) {
                     px[dy as usize * w + dx as usize] = MONO;
                 }
@@ -472,14 +473,20 @@ fn opaque_cols(im: &image::Image, y: usize) -> Option<(usize, usize)> {
 impl TileSet {
     /// Decode the pieces `tile_images` names. Returns the set, the bytes of RGBA uploaded and log lines for what is missing.
     pub fn load(dat: &Dat, name: &str, palace: bool, relief: bool, imgs: &mut Assets<Image>, mats: &mut Assets<StandardMaterial>) -> (TileSet, usize, Vec<String>) {
-        let mut all: HashMap<u16, image::Image> = dat.ids().filter_map(|id| Some((id, image::decode(dat.get(id)?)?))).collect();
+        // the images at their own resolution (the Mac art at 2x), all brought to the set's largest scale `k` so that composites
+        // (floors, wall blocks, walls with strips) never mix scales; the DOS-size ones for geometry and colour statistics
+        let one: HashMap<u16, image::Image> = dat.ids().filter_map(|id| Some((id, image::decode(dat.get(id)?)?))).collect();
+        let mut all: HashMap<u16, image::Image> = dat.ids().filter_map(|id| Some((id, image::decode_native(dat.get(id)?)?))).collect();
+        let k = all.values().map(|im| im.scale).max().unwrap_or(1);
+        all.values_mut().filter(|im| im.scale < k).for_each(|im| *im = im.at_scale(k));
         // palace: the speckle strips 363..377 drawn over the brick rectangles of the walls
         let strips: HashMap<u16, image::Image> = if palace { (363..=377).filter_map(|id| Some((id, all.remove(&id)?))).collect() } else { HashMap::new() };
+        let strips1: HashMap<u16, image::Image> = (363..=377).filter(|id| strips.contains_key(id)).filter_map(|id| Some((id, one.get(&id)?.clone()))).collect();
         let decoded: HashMap<u16, image::Image> = all.into_iter().filter(|(_, im)| im.bpp >= 4).collect();
         let pal = |id: u16| dat.get(id).and_then(image::palette).unwrap_or_default();
         // chtab 6 uses palette 200, chtab 7 (resources 361..377) palette 360 (docs 4)
         let (p200, p360) = (pal(200), pal(360));
-        let exit_gap = match (decoded.get(&237), decoded.get(&239)) {
+        let exit_gap = match (one.get(&237), one.get(&239)) {
             (Some(l), Some(r)) => Some(((opaque_cols(l, 20).map_or(0, |c| c.0) + 1..l.width).find(|&x| l.pixels[20 * l.width + x] == 0).unwrap_or(0) as f32, 32.0 + opaque_cols(r, 20).map_or(r.width, |c| c.0) as f32)),
             _ => None,
         };
@@ -489,28 +496,31 @@ impl TileSet {
         let upscale = if relief { crate::relief::Upscale::Mmpx } else { crate::relief::Upscale::from_env() };
         // every image goes into the atlas of this set (atlas.rs): a few pages instead of one texture each; the material selects its
         // rectangle with uv_transform, set when the pages are finished below
-        let (cs, ns, levels) = (if upscale == crate::relief::Upscale::Nearest { 1 } else { 4 }, if relief { 2 } else { 0 }, atlas_levels(upscale));
-        let mut atlas = crate::atlas::Atlas::new(ATLAS_PAGE_PX, cs, ns, crate::atlas::gutter_for(levels, if ns > 0 { ns } else { cs }));
+        // pixels per source pixel: 4 (2 for 2x art: the same density per DOS px, a quarter of the RGBA a 4x enlargement would take)
+        let (cs, ns, levels) = (if upscale == crate::relief::Upscale::Nearest { 1 } else { 4 / k }, if relief { 2 / k } else { 0 }, atlas_levels(upscale));
+        let mut atlas = crate::atlas::Atlas::new(ATLAS_PAGE_PX, cs, ns, crate::atlas::gutter_for(levels, if ns > 0 { ns.min(cs) } else { cs }));
         let mut placed: Vec<(Handle<StandardMaterial>, crate::atlas::Slot)> = vec![];
+        // a piece's size in DOS px
+        let tex = |mat, w: usize, h: usize| Tex { mat, w: w as f32 / k as f32, h: h as f32 / k as f32 };
         let mut texture = |w: usize, h: usize, px: &[u8], pal: &[[u8; 3]], opaque: bool| {
             let cut = px.contains(&0) && !opaque;
-            let (sw, sh, spx) = upscale.apply(w, h, px, pal);
+            let (sw, sh, spx) = upscale.apply(w, h, px, pal, cs);
             let mut rgba = Vec::with_capacity(spx.len() * 4);
             for &p in spx.iter() {
                 let c = pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
                 rgba.extend_from_slice(&[c[0], c[1], c[2], if p == 0 && !opaque { 0 } else { 255 }]);
             }
             debug_assert_eq!((sw, sh), (w * cs, h * cs));
-            // relief: the normal map comes from the indices scaled 2x (rounded bevels); the colour image is not smoothed, so the
-            // 1 px speckle stays exact (Scale2x turned it into diagonals)
-            let normal = relief.then(|| crate::relief::normal_map(w * 2, h * 2, &crate::relief::scale2x(w, h, px), pal, RELIEF_STRENGTH));
+            // relief: the normal map comes from the indices scaled 2x (rounded bevels; 2x art as it is); the colour image is not
+            // smoothed, so the 1 px speckle stays exact (Scale2x turned it into diagonals)
+            let normal = relief.then(|| if ns == 2 { crate::relief::normal_map(w * 2, h * 2, &crate::relief::scale2x(w, h, px), pal, RELIEF_STRENGTH) } else { crate::relief::normal_map(w, h, px, pal, RELIEF_STRENGTH) });
             let slot = atlas.insert(w, h, &rgba, normal.as_deref());
             let mat = mats.add(StandardMaterial { perceptual_roughness: 0.9, alpha_mode: if cut { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque }, ..default() });
             placed.push((mat.clone(), slot));
             mat
         };
-        for k in 0..32u8 {
-            let kind = Tile::from_u8(k);
+        for t in 0..32u8 {
+            let kind = Tile::from_u8(t);
             if let Some(r) = floor_record(kind) {
                 if r.iter().any(|&v| resolve(v, &|id| set.present.contains(&id)).is_none()) && (palace || !matches!(kind, Tile::LatticeSupport | Tile::SmallLattice | Tile::LatticeLeft | Tile::LatticeRight)) {
                     missing.push(format!("{name}: {kind:?} floor (record {r:?}) not in the set, plain floor used"));
@@ -528,9 +538,9 @@ impl TileSet {
                 let exit = matches!(kind, Tile::ExitLeft | Tile::ExitRight);
                 for id in extra.into_iter().chain(extra.filter(|_| exit).map(|id| id + 1)) {
                     let Some(im) = decoded.get(&id).filter(|_| !set.imgs.contains_key(&id)) else { continue };
-                    let h = if exit && Some(id) == extra { im.height.min(EXIT_FRAME_H) } else { im.height };
+                    let h = if exit && Some(id) == extra { im.height.min(EXIT_FRAME_H * k) } else { im.height };
                     let mat = texture(im.width, h, &im.pixels[..im.width * h], if (361..=377).contains(&id) { &p360 } else { &p200 }, false);
-                    set.imgs.insert(id, Tex { mat, w: im.width as f32, h: h as f32 });
+                    set.imgs.insert(id, tex(mat, im.width, h));
                 }
                 let wanted = matches!(kind, Tile::Pillar | Tile::LatticePillar | Tile::BigPillarBottom | Tile::BigPillarTop | Tile::Gate | Tile::DoortopWithFloor | Tile::Doortop | Tile::ExitLeft | Tile::ExitRight) || (kind == Tile::Wall && !palace);
                 if wanted && extra.is_none() && m == 0 {
@@ -541,9 +551,9 @@ impl TileSet {
             for m in 0..=16u8 {
                 for (role, id) in pieces(kind, if m == 16 { 0x80 } else { m }, palace, |id| set.present.contains(&id)) {
                     let Some(im) = decoded.get(&id).filter(|_| !set.imgs.contains_key(&id)) else { continue };
-                    let h = im.height - floor_rows(role, im.height).min(im.height);
+                    let h = im.height - (floor_rows(role, im.height.div_ceil(k)) * k).min(im.height);
                     let mat = texture(im.width, h, &im.pixels[..im.width * h], if (361..=377).contains(&id) { &p360 } else { &p200 }, false);
-                    set.imgs.insert(id, Tex { mat, w: im.width as f32, h: h as f32 });
+                    set.imgs.insert(id, tex(mat, im.width, h));
                 }
             }
         }
@@ -551,36 +561,37 @@ impl TileSet {
         for (kind, m) in [Tile::Empty, Tile::Floor, Tile::Doortop].into_iter().flat_map(|k| (0..4).map(move |m| (k, m))) {
             let Some((id, up)) = back_decor(kind, m, Tile::Empty, palace) else { continue };
             let Some(im) = decoded.get(&id).filter(|_| !set.imgs.contains_key(&id)) else { continue };
-            let h = im.height - ((-up).max(0) as usize).min(im.height);
+            let h = im.height - ((-up).max(0) as usize * k).min(im.height);
             if h == 0 {
                 continue;
             }
             let mat = texture(im.width, h, &im.pixels[..im.width * h], &p200, false);
-            set.imgs.insert(id, Tex { mat, w: im.width as f32, h: h as f32 });
+            set.imgs.insert(id, tex(mat, im.width, h));
         }
-        // dungeon walls: the face of each modifier with its base strip below, as one 32 x 63 block texture
+        // dungeon walls: the face of each modifier with its base strip below, as one 32 x 63 block texture (times k)
         if !palace {
             for m in 0..4 {
                 let (Some(f), Some(st)) = (decoded.get(&WALL_FACE[m]), decoded.get(&WALL_STRIP[m])) else { continue };
-                if f.width == 32 && f.height == 60 && st.width == 32 && st.height == 3 {
-                    set.faces[m] = Some(texture(32, 63, &[f.pixels.clone(), st.pixels.clone()].concat(), &p360, true));
+                if f.width == 32 * k && f.height == 60 * k && st.width == 32 * k && st.height == 3 * k {
+                    set.faces[m] = Some(texture(32 * k, 63 * k, &[f.pixels.clone(), st.pixels.clone()].concat(), &p360, true));
                 }
             }
             // the marks (joints 371 / 372, the plain top course 373, cracks 374..377) as cut-outs
             for id in 371..=377u16 {
                 let Some(im) = decoded.get(&id).filter(|_| !set.imgs.contains_key(&id)) else { continue };
                 let mat = texture(im.width, im.height, &im.pixels, &p360, false);
-                set.imgs.insert(id, Tex { mat, w: im.width as f32, h: im.height as f32 });
+                set.imgs.insert(id, tex(mat, im.width, im.height));
             }
         } else {
             // the speckle strips are a dark tan on the original's screen (192, 152, 80 in 21 palace rooms measured against the
             // DOSBox pictures, docs/level_render_check.md), not palette 200's colour 6 (light cream); 6-bit 48 / 38 / 20 scaled
-            let mono = mac_wall_palette(&p360, decoded.get(&361), &strips).unwrap_or_else(|| [p360.clone(), vec![[194, 154, 81]]].concat());
-            let (w, h) = PALACE_WALL;
+            // (the Mac colours from the DOS-size images, as the minimap takes them)
+            let mono = mac_wall_palette(&p360, one.get(&361), &strips1).unwrap_or_else(|| [p360.clone(), vec![[194, 154, 81]]].concat());
+            let (w, h) = (PALACE_WALL.0 * k, PALACE_WALL.1 * k);
             let pats: Vec<_> = (0..=24).map(palace_pattern).collect();
             for room in 0..=24usize {
                 for idx in 0..30usize {
-                    let px = palace_wall(room, idx / 10, idx % 10, &pats[room], |id| strips.get(&id));
+                    let px = palace_wall(room, idx / 10, idx % 10, &pats[room], |id| strips.get(&id), k);
                     set.walls.push(texture(w, h, &px, &mono, true));
                 }
             }
@@ -892,7 +903,7 @@ mod tests {
             }
         }
         let strip = img(8, 7, &[1; 56]);
-        let w = palace_wall(7, 1, 4, &pat, |_| Some(&strip));
+        let w = palace_wall(7, 1, 4, &pat, |_| Some(&strip), 1);
         let (pw, ph) = PALACE_WALL;
         assert_eq!(w.len(), pw * ph);
         let c = &pat[1];
@@ -906,7 +917,11 @@ mod tests {
         assert!(w[..7 * pw].iter().filter(|&&p| p == MONO).count() >= 56 && at(24, 0) == MONO && at(23, 0) != MONO);
         assert_eq!(at(0, 62), MONO);
         // without strips only the rectangles
-        assert!(palace_wall(7, 1, 4, &pat, |_| None).iter().all(|&p| p != MONO));
+        assert!(palace_wall(7, 1, 4, &pat, |_| None, 1).iter().all(|&p| p != MONO));
+        // at scale 2 with 2x strips: the scale-1 wall with every pixel doubled
+        let strip2 = strip.at_scale(2);
+        let w2 = palace_wall(7, 1, 4, &pat, |_| Some(&strip2), 2);
+        assert_eq!(w2, image::Image { width: pw, height: ph, bpp: 8, pixels: w, scale: 1 }.at_scale(2).pixels);
     }
 
     #[test]

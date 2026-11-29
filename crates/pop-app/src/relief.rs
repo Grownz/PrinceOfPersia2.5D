@@ -95,14 +95,19 @@ impl Upscale {
         }
     }
 
-    /// The enlarged indices and their size (1x for `Nearest`).
-    pub fn apply(self, w: usize, h: usize, px: &[u8], pal: &[[u8; 3]]) -> (usize, usize, Vec<u8>) {
+    /// The indices enlarged `f` times (4, or 2 for art that is already at twice the DOS size: one filter pass) and their size
+    /// (1x for `Nearest`).
+    pub fn apply(self, w: usize, h: usize, px: &[u8], pal: &[[u8; 3]], f: usize) -> (usize, usize, Vec<u8>) {
         let luma = |p: u8| pal.get(p as usize).map_or(0, |c| (2126 * c[0] as u32 + 7152 * c[1] as u32 + 722 * c[2] as u32) / 10000);
+        let twice = |pass: &dyn Fn(usize, usize, &[u8]) -> Vec<u8>| {
+            let a = pass(w, h, px);
+            if f >= 4 { (w * 4, h * 4, pass(w * 2, h * 2, &a)) } else { (w * 2, h * 2, a) }
+        };
         match self {
             Upscale::Nearest => (w, h, px.to_vec()),
-            Upscale::Epx => (w * 4, h * 4, scale2x(w * 2, h * 2, &scale2x(w, h, px))),
-            Upscale::Mmpx => (w * 4, h * 4, mmpx(w * 2, h * 2, &mmpx(w, h, px, &luma), &luma)),
-            Upscale::Sharp => (w * 4, h * 4, (0..w * h * 16).map(|i| px[i / (w * 16) * w + i % (w * 4) / 4]).collect()),
+            Upscale::Epx => twice(&|w, h, p| scale2x(w, h, p)),
+            Upscale::Mmpx => twice(&|w, h, p| mmpx(w, h, p, &luma)),
+            Upscale::Sharp => (w * f, h * f, (0..w * h * f * f).map(|i| px[i / (w * f * f) * w + i % (w * f) / f]).collect()),
         }
     }
 }
@@ -249,12 +254,15 @@ mod tests {
         let pal = [[0, 0, 0], [255, 255, 255]];
         let px = [0u8, 1, 1, 0];
         for u in [Upscale::Epx, Upscale::Mmpx, Upscale::Sharp] {
-            let (w, h, o) = u.apply(2, 2, &px, &pal);
+            let (w, h, o) = u.apply(2, 2, &px, &pal, 4);
             assert_eq!((w, h, o.len()), (8, 8, 64));
         }
-        assert_eq!(Upscale::Nearest.apply(2, 2, &px, &pal), (2, 2, px.to_vec()));
+        assert_eq!(Upscale::Nearest.apply(2, 2, &px, &pal, 4), (2, 2, px.to_vec()));
         // sharp: every pixel repeated 4x4
-        let o = Upscale::Sharp.apply(2, 2, &px, &pal).2;
+        let o = Upscale::Sharp.apply(2, 2, &px, &pal, 4).2;
+        // one pass for 2x art
+        assert_eq!(Upscale::Mmpx.apply(2, 2, &px, &pal, 2).2.len(), 16);
+        assert_eq!(Upscale::Sharp.apply(2, 1, &px[..2], &pal, 2).2, vec![0, 0, 1, 1, 0, 0, 1, 1]);
         assert_eq!((o[0], o[3], o[4], o[7], o[3 * 8], o[3 * 8 + 4], o[4 * 8 + 4], o[7 * 8 + 3]), (0, 0, 1, 1, 0, 1, 0, 1));
     }
 

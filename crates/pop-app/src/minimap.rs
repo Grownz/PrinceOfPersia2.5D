@@ -126,7 +126,7 @@ fn compose(level: &Level, art: &Art, palace: bool, room: usize) -> Vec<u8> {
             let (x0, bottom) = ((col * CELL_W) as i32, ((row + 1) * TILE_H_PX) as i32);
             if t.kind == Tile::Wall {
                 if palace {
-                    let px = tiles::palace_wall(room, row, col, &pat, |id| art.strips.get(&id));
+                    let px = tiles::palace_wall(room, row, col, &pat, |id| art.strips.get(&id), 1);
                     let pal = tiles::mac_wall_palette(&art.p360, art.imgs.get(&361), &art.strips).unwrap_or_else(|| {
                         let mut pal = art.p360.clone();
                         pal.resize(tiles::MONO as usize + 1, [0; 3]);
