@@ -6,6 +6,7 @@ The original game data is never part of the repository or a release; see `docs/P
 ## [Unreleased]
 
 ### Fixed
+- Mac music, extreme bass in every cue: six cues (24, 35, 36, 37, 39, 43; programs below 18 only) were played as DOS patches with no octave fold; all Mac cues now go through the remap. The fold also lifts any note that would play more than an octave under its instrument's own pitch (timpani, toms, harp, bells ...), and the sampler's note-off follows the written key. Floors: SoundFont and AdLib MIDI 28, sampler 24, each also one octave under the INST's root. DOS music is unchanged.
 - Landing sounds: a fall now plays the original's sounds on touchdown (17 soft, 16 hurt, 0 fatal); `do_fall` pushed none, so DOS and Mac were silent.
 - Fall scream: the Prince screams (sound 1) once when his fall speed first reaches 31, as in the original (`do_fall`); it was never played. Guards do not scream (not documented).
 - Mac data, SoundFont and AdLib music: the Bass's lowest notes (keys 14..35, 136 of 589) sound an octave or more up, like the sampler already did (floor E1 = MIDI 28 instead of a rumble below 33 Hz); the sampler keeps its floor of MIDI 24. DOS music is unchanged.

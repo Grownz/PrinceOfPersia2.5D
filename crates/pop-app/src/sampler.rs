@@ -59,19 +59,17 @@ impl Sampler {
                 Msg::NoteOn { ch, key, vel } => {
                     let p = prog[ch as usize & 15] as usize;
                     if self.0.get(p).is_some_and(Option::is_some) {
-                        let key = fold_up(p, key);
                         if voices.len() >= VOICES {
                             // steal: the oldest released voice, else the oldest
                             let i = voices.iter().position(|v| v.released).unwrap_or(0);
                             voices.remove(i);
                         }
-                        voices.push(Voice { inst: p, ch, key, pos: 0.0, level: 0.0, gain: (vel as f32 / 127.0).powf(0.8) * 0.3, released: false, fade: 1.0, done: false });
+                        voices.push(Voice { inst: p, ch, raw: key, key: fold_up(p, key), pos: 0.0, level: 0.0, gain: (vel as f32 / 127.0).powf(0.8) * 0.3, released: false, fade: 1.0, done: false });
                     }
                 }
                 Msg::NoteOff { ch, key } => {
                     // the oldest still-held voice of this key; a sample without loop runs out by itself
-                    let key = fold_up(prog[ch as usize & 15] as usize, key);
-                    if let Some(v) = voices.iter_mut().find(|v| v.ch == ch && v.key == key && !v.released) {
+                    if let Some(v) = voices.iter_mut().find(|v| v.ch == ch && v.raw == key && !v.released) {
                         v.released = self.0[v.inst].as_ref().is_some_and(|s| s.looped.is_some());
                     }
                 }
@@ -93,11 +91,12 @@ impl Sampler {
     }
 }
 
-/// Played as written, 136 of the Bass's 589 notes (keys 14..35) would sound below MIDI 24 (under 33 Hz, a rumble the 11 kHz
-/// sample slowed to a seventh does not even carry): such a note goes up whole octaves until its sounding pitch (key + the
-/// instrument's octave shift of `MAC_MAP`) is at least MIDI 24. Everything else plays exactly as written.
+/// Played as written, many Bass notes (keys 2..35) would sound below MIDI 24 (under 33 Hz, a rumble the 11 kHz sample does not
+/// carry), and several instruments would play their sample slowed by more than an octave: such a note goes up whole octaves
+/// until its sounding pitch is at least MIDI 24 and the sample is slowed by at most an octave (`midi::fold_up`, floor
+/// `SAMPLER_FLOOR` and root - 12). Everything else plays exactly as written.
 pub fn fold_up(prog: usize, key: u8) -> u8 {
-    pop_core::midi::fold_up(prog, key, 24)
+    pop_core::midi::fold_up(prog, key, pop_core::midi::SAMPLER_FLOOR)
 }
 
 fn prepare(i: &Inst) -> Sample {
@@ -113,6 +112,8 @@ struct Voice {
     inst: usize,
     ch: u8,
     key: u8,
+    /// the key as written, which the note off carries (the program may have changed since)
+    raw: u8,
     /// position in the sample, in sample frames
     pos: f64,
     /// attack ramp 0..1
@@ -261,7 +262,9 @@ mod tests {
                         let p = prog[ch as usize & 15] as usize;
                         if let Some(Some(_)) = ins.get(p) {
                             let sound = fold_up(p, key) as i32 + pop_core::midi::MAC_MAP[p].1 as i32;
-                            low[p] += (key as i32 + pop_core::midi::MAC_MAP[p].1 as i32 != sound) as usize; // notes moved up
+                            let root = ins[p].as_ref().unwrap().root as i32;
+                            assert!(fold_up(p, key) as i32 - root >= -12, "cue {id}: inst {p} key {key} slowed by more than an octave");
+                            low[p] +=(key as i32 + pop_core::midi::MAC_MAP[p].1 as i32 != sound) as usize; // notes moved up
                             let r = range.entry(p).or_insert((i32::MAX, i32::MIN, 0));
                             *r = (r.0.min(sound), r.1.max(sound), r.2 + 1);                        }
                     }
@@ -273,8 +276,8 @@ mod tests {
         }
         println!("cues {} total {secs:.1} s, render {:?}, {} MB at {RATE} Hz", cues.len(), t0.elapsed(), bytes / 1_000_000);
         for (p, (lo, hi, n)) in &range {
-            println!("inst {p}: {n} notes, sounding MIDI {lo}..{hi}, {} moved up by `fold_up` (written below MIDI 24)", low[*p]);
-            assert!((24..=108).contains(lo) && (24..=108).contains(hi) && low[*p] * 4 <= *n, "inst {p} range {lo}..{hi}, {} moved of {n}", low[*p]);
+            println!("inst {p}: {n} notes, sounding MIDI {lo}..{hi}, {} moved up by `fold_up` (written below MIDI 24 or an octave under the root)", low[*p]);
+            assert!((24..=108).contains(lo) && (24..=108).contains(hi), "inst {p} range {lo}..{hi}, {} moved of {n}", low[*p]);
         }
         assert!(cues.len() >= 20);
     }

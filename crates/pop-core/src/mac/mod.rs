@@ -528,3 +528,5 @@ pub fn find_image(dir: &Path) -> Option<std::path::PathBuf> {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod audit;

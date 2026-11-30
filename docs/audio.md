@@ -295,8 +295,25 @@ stolen; the cues reach 9). The root key is the INST's, or the sample's base note
 player's rule: measured sample pitch minus root is whole octaves for the reliable instruments).
 
 Deviation from "as written" (OBSERVED): with that rule 136 of the Bass's 589 notes and 81 of the DX Bass's 525 would sound below
-MIDI 24 (under 33 Hz). `sampler::fold_up` moves such a note up whole octaves to MIDI 24 at the lowest; everything else plays as
+MIDI 24 (under 33 Hz), and several instruments (timpani, melodic tom, harp, tubular bells ...) would play their sample slowed by
+more than an octave. `midi::fold_up` (one function for every path) moves such a note up whole octaves; everything else plays as
 written. It suggests the Mac player does not play those keys literally; no listening has confirmed either reading.
+
+**Floors per path** (sounding pitch = key + the octave shift of `MAC_MAP`; floor = max(path floor, own pitch - 12), own pitch =
+the INST root key `MAC_ROOT` + shift, i.e. a sample is never slowed by more than one octave):
+
+| Path | Path floor | Where |
+|---|---|---|
+| SoundFont (GM) | MIDI 28 (E1, the lowest GM bass) | `Smf::remap_mac(true)` |
+| OPL with the DOS bank | MIDI 28 | `Smf::remap_mac(false)` |
+| Mac sampler | MIDI 24 | `sampler::fold_up` (its cues are not remapped) |
+| DOS music | none | never goes through `remap_mac` |
+
+`remap_mac` runs for **every** cue of the Mac source (`mac_src` in `audio::render_clips`), not only for cues with a program >= 18:
+six cues (24, 35, 36, 37, 39, 43) use only programs 0..17 and were played as DOS patches without remap or fold before. Audit of
+all 24 `MIDI` resources (`mac::audit`, `cargo test -p pop-core mac_music_pitch -- --nocapture` prints the table): no bend,
+controller or transpose event, no channel 10, programs only 0..27; 4060 (a copy of 54, not loaded: only 0..56 are) is audited too.
+A note-off in the sampler follows the written key (the program may change during a note).
 
 When it is used: set `sound` to "mac" (menu: "Mac samples", only with the Mac data source), or with the Mac source and no DOS
 bank found in "adlib" / "synth" (log: `audio: no DOS AdLib bank found, the music plays through the Mac sampler`). With a DOS bank

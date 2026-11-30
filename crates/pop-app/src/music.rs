@@ -129,7 +129,7 @@ mod tests {
             let dat = Dat::from_bytes(b.clone()).unwrap();
             for id in dat.ids().filter(|&i| i >= 10000) {
                 let smf = Smf::parse(&dat.get(id).unwrap()[1..]).unwrap();
-                let m = if smf.is_mac() { smf.remap_mac(false) } else { smf };
+                let m = smf.remap_mac(false); // every cue of the Mac image is a Mac cue, also those with programs below 18
                 let pcm = render_opl(&m, &bank);
                 assert_eq!(pcm.len(), (m.length_micros * RATE as u64 / 1_000_000) as usize, "cue {id}");
                 assert!(pcm.iter().all(|s| s.is_finite()), "cue {id}");
@@ -165,11 +165,11 @@ mod tests {
             for id in mac.ids().filter(|&i| i >= 10000) {
                 let smf = Smf::parse(&mac.get(id).unwrap()[1..]).unwrap();
                 let notes = smf.events.iter().filter(|e| matches!(e.msg, pop_core::midi::Msg::NoteOn { vel, .. } if vel > 0)).count();
-                let m = if smf.is_mac() { smf.remap_mac(false) } else { smf };
+                let m = smf.remap_mac(false); // every cue of the Mac image is a Mac cue, also those with programs below 18
                 wav(format!("cue{id}_mac_opl"), id, &render_opl(&m, &bank), RATE, notes);
                 if let Some(sf) = &sf {
                     let g = Smf::parse(&mac.get(id).unwrap()[1..]).unwrap();
-                    let mac_prog = g.is_mac();
+                    let mac_prog = true;
                     wav(format!("cue{id}_mac_sf"), id, &render_sf(&if mac_prog { g.remap_mac(true) } else { g }, sf, SF_RATE, mac_prog), SF_RATE, notes);
                 }
                 if let Some(d) = dos.iter().find_map(|d| d.get(id)) {

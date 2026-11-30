@@ -146,7 +146,7 @@ fn render_clips(mode: &str, soundfont: &str) -> Vec<Option<(Pcm, u32)>> {
     let clips = (0..IDS)
         .map(|id| {
             // original mode: the game's clip where it has one, else the synthesized one; adlib / soundfont: MIDI first
-            let smf = |gm: bool| pop_core::midi::Smf::parse(midi.iter().find_map(|d| d.get(10000 + id as u16))?.get(1..)?).map(|m| if m.is_mac() { (m.remap_mac(gm), true) } else { (m, false) });
+            let smf = |gm: bool| pop_core::midi::Smf::parse(midi.iter().find_map(|d| d.get(10000 + id as u16))?.get(1..)?).map(|m| if mac_src || m.is_mac() { (m.remap_mac(gm), true) } else { (m, false) });
             let music = match (&sf, &bank) {
                 (Some(f), _) => smf(true).map(|(m, mac)| Pcm { rate: crate::music::SF_RATE, samples: crate::music::render_sf(&m, f, crate::music::SF_RATE, mac).into() }),
                 (None, Some(b)) => smf(false).map(|(m, _)| Pcm { rate: crate::music::RATE, samples: crate::music::render_opl(&m, b).into() }),

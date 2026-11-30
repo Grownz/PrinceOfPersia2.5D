@@ -179,13 +179,22 @@ impl Smf {
     }
 }
 
-/// Lowest sounding key of a GM bass (E1): `remap_mac` folds the Mac Bass's notes below it up by octaves.
+/// Lowest sounding key of a GM bass (E1): `remap_mac` folds notes below it up by octaves (SoundFont and OPL paths).
 pub const GM_BASS_FLOOR: i32 = 28;
+/// Lowest sounding key of the Mac sampler path (its own floor: the 11 kHz Bass sample carries nothing under MIDI 24).
+pub const SAMPLER_FLOOR: i32 = 24;
 
-/// A Mac note that would sound below `floor` (its key + the instrument's octave shift of `MAC_MAP`) goes up whole octaves
-/// until it does not; everything else is unchanged. 136 of the Bass's 589 notes are that low (keys 14..35).
+/// Root key of each of the 28 Mac INST samples (the key at which the sample plays at its own speed; 12 and 25 are dummies: 0).
+/// Read from the image (`Mac::instruments`), checked against it by the test `mac_roots_match_the_image`.
+pub const MAC_ROOT: [u8; 28] = [60, 48, 48, 60, 60, 72, 67, 48, 60, 48, 48, 60, 0, 55, 48, 72, 55, 60, 60, 60, 72, 60, 72, 48, 60, 0, 60, 60];
+
+/// A Mac note that would sound below the instrument's floor goes up whole octaves until it does not; everything else is
+/// unchanged. The floor is the path's (`GM_BASS_FLOOR` / `SAMPLER_FLOOR`) or, when higher, one octave under the instrument's own
+/// sampled pitch (root + the octave shift of `MAC_MAP`): the sampler never stretches a sample down by more than an octave, and
+/// the GM / OPL voices stay as near to the sample's register. The sounding pitch of a key is key + the `MAC_MAP` shift.
 pub fn fold_up(prog: usize, key: u8, floor: i32) -> u8 {
     let shift = MAC_MAP.get(prog).map_or(0, |m| m.1 as i32);
+    let floor = floor.max(MAC_ROOT.get(prog).map_or(0, |&r| if r > 0 { r as i32 + shift - 12 } else { 0 }));
     let mut k = key as i32;
     while k + shift < floor && k < 115 {
         k += 12;
@@ -270,21 +279,14 @@ mod tests {
         assert!(s.remap_mac(true).events.iter().any(|e| e.msg == Msg::Program { ch: 0, prog: 33 }));
     }
 
-    /// Mac cues 24..56: after the remap no note sounds below the GM bass floor (SoundFont and OPL paths), for both banks.
+    /// The fold: whole octaves only, up to the floor of the path or (higher) one octave under the sample's own pitch; the data
+    /// check over every Mac cue and path is `mac::audit` (needs the image).
     #[test]
-    fn mac_remap_folds_bass_up() {
-        let Some(m) = crate::mac::tests::open_or_skip() else { return };
-        for (id, b) in m.music() {
-            let smf = Smf::parse(&b[1..]).unwrap();
-            for gm in [false, true] {
-                for e in smf.remap_mac(gm).events {
-                    if let Msg::NoteOn { key, .. } = e.msg {
-                        assert!(key as i32 >= GM_BASS_FLOOR, "cue {id}: key {key}");
-                    }
-                }
-            }
-        }
-        // a DOS cue (no Mac programs) is not touched by the remap path: a plain key stays as written
-        assert_eq!(fold_up(30, 60, GM_BASS_FLOOR), 60);
+    fn fold_up_floors() {
+        assert_eq!(fold_up(30, 60, GM_BASS_FLOOR), 60); // not a Mac instrument: only the path floor
+        assert_eq!(fold_up(2, 16, GM_BASS_FLOOR), 40); // Bass (shift -12): 16 -> sounds 4 -> raised to 28 at least
+        assert_eq!(fold_up(2, 40, GM_BASS_FLOOR), 40); // already above
+        assert_eq!(fold_up(15, 55, GM_BASS_FLOOR), 67); // melodic tom, root 72: no more than an octave under it (60)
+        assert_eq!(fold_up(2, 40, 24), 40);
     }
 }
