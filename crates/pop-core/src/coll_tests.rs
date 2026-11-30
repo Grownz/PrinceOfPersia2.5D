@@ -216,3 +216,21 @@ fn vector_m_closing_gate_pushes_the_standing_kid() {
     let t = run(&r, stand(&r, 152, false), 4, |_| NONE);
     assert_eq!(t[1].0, 157, "{:?}", t[1]);
 }
+
+/// docs/mechanics.md 3.3: the landing sound (17 soft, 16 hurt, 0 fatal) from the fall_y at the floor.
+#[test]
+fn landing_sounds() {
+    if crate::no_game_data() { return; }
+    let r = rig(1, &[], &[], &[]);
+    let env = r.env();
+    for (y, fall_y, snd) in [(100, 15, 17), (95, 24, 16), (90, 30, 0)] {
+        let mut k = Kid::spawn_standing(&env);
+        k.force(&env, 144, y, 1, false, 106, 4, 12, (0, fall_y));
+        let mut sounds = vec![];
+        for _ in 0..8 {
+            k.tick(&env, NONE);
+            sounds.extend(std::mem::take(&mut k.events).into_iter().filter_map(|e| if let crate::kid::Event::Sound(n) = e { Some(n) } else { None }));
+        }
+        assert_eq!(sounds.last(), Some(&snd), "fall_y {fall_y}: {sounds:?}");
+    }
+}

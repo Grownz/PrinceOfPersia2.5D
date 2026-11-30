@@ -911,7 +911,7 @@ death cue are variables (`94A7`: shake sound; `8335`: 24/28/32); `9CC4` is the s
 | 41 / 32 / none | level-end music | seq op F2 4 (and `ds:31C2` != 0): level 4 -> 32, 13 and 15 none, else 41 | `7097`, `70B0` (VERIFIED) | `sim.rs:472`; F2 1/2/3: 23, 8, 18 (`706E`, `707F`, `7084`) |
 | 33, 30 | cheat keys heal / life | key handler | `088B`, `08A8` (INFERRED debug keys) | not modelled (docs/edge_cases.md) |
 | 26, 27, 35, 36, 40, 50..53 and 4 | ending, princess, mouse, time up, intro scenes | cutscene scripts (`2897`..`2CE5`; id 4 = `2BA4`, the door in the intro scene) | `2897`..`2CE5` (VERIFIED) | `cutscene.rs` scripts |
-| 0, 1, 16, 17 | land, scream, hard/soft landing | fall code | `6002`, `5EAC`, `5FE4`, `5FB1` | kid events (docs section 2) |
+| 0, 1, 16, 17 | land, scream, hard/soft landing | fall code | `6002`, `5EAC`, `5FE4`, `5FB1` | `kid.rs do_fall` (land 0 / 16 / 17 for kid and guards; scream 1 for the prince) |
 | 8, 9, 10, 11, 12, 13, 19, 44..49, 2..7, 14, 15, 3, 20..22 | bumps, grab, swords, hurt, draw, skeleton, mirror, chomper, spikes, loose floor, gates, exit door, button | see section 2 | see section 2 | yes |
 
 Sounds 31, 34, 42, 38 and the story music 54..56 have no call through `12F0` (54..56 are started by the title / end code in

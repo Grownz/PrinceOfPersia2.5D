@@ -5,6 +5,9 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Fixed
+- Landing sounds: a fall now plays the original's sounds on touchdown (17 soft, 16 hurt, 0 fatal); `do_fall` pushed none, so DOS and Mac were silent.
+
 ## [0.7.5] - 2026-11-29
 
 ### Added

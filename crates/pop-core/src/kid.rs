@@ -1680,16 +1680,18 @@ impl Kid {
         self.events.push(Event::StartChompers { room: self.room, row: self.row });
         let fy = self.fall_y;
         // land (0000:5F48..6016): dead or fall_y >= 33 fatal; 22..33 fatal for guards (charid 2), short for the shadow
-        let mut seq = if !self.alive || fy >= 33 || (fy >= 22 && self.charid == 2) {
+        // sounds: 0 fatal (6002), 16 hurt (5FE4), 17 soft (5FB1)
+        let (mut seq, snd) = if !self.alive || fy >= 33 || (fy >= 22 && self.charid == 2) {
             self.take_hp(100);
-            22
+            (22, 0)
         } else if fy < 22 || self.charid == 1 {
-            17
+            (17, 17)
         } else if self.take_hp(1) {
-            22
+            (22, 16)
         } else {
-            20
+            (20, 16)
         };
+        self.events.push(Event::Sound(snd));
         // fighters (guards, or a drawn sword) land in the en garde sequence (0000:5F85)
         if (self.charid >= 2 || self.sword == 2) && seq == 17 {
             seq = 63;
