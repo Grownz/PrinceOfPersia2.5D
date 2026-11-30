@@ -117,7 +117,7 @@ fn ctrl_held(k: &ButtonInput<KeyCode>) -> bool {
 
 /// The kid's keys held now: the bound keyboard keys (settings.json) or any controller (d-pad / left stick, A = Shift).
 pub fn pressed(k: &ButtonInput<KeyCode>, m: &KeyMap, pads: &Query<&Gamepad>) -> Keys {
-    let mut keys = if ctrl_held(k) { Keys::default() } else { Keys { left: k.any_pressed(m.left.iter().copied()), right: k.any_pressed(m.right.iter().copied()), up: k.any_pressed(m.up.iter().copied()), down: k.any_pressed(m.down.iter().copied()), shift: k.any_pressed(m.shift.iter().copied()) } };
+    let mut keys = if ctrl_held(k) { Keys::default() } else { Keys { left: k.any_pressed(m.left.iter().copied()), right: k.any_pressed(m.right.iter().copied()), up: k.any_pressed(m.up.iter().copied()), down: k.any_pressed(m.down.iter().copied()), shift: k.any_pressed(m.shift.iter().copied()) || k.any_just_pressed(m.shift.iter().copied()) } }; // just_pressed: a tap shorter than a frame still counts
     if !ctrl_held(k) {
         for p in k.get_pressed().map(|&c| keypad(c)) {
             keys = Keys { left: keys.left | p.left, right: keys.right | p.right, up: keys.up | p.up, down: keys.down | p.down, shift: keys.shift };
