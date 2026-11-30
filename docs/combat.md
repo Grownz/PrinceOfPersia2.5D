@@ -436,7 +436,11 @@ Display (data only; drawn by `1236` each frame):
   table at `[437A]` (+366 full, +36A empty).
 - Guard, draw_guard_hp(curr, max) `1184`: same, **x = 314 - 7*i**, y = 194 (bottom right), images at `[4380]`. Not drawn for the
   skeleton, the mouse, or the shadow except on level 12.
-- Kid on 1 HP (not level 15) and guard on 1 HP blink: full or empty first slot by rem_tick `[50C0]` bit 0.
+- Kid on 1 HP (not level 15) and guard on 1 HP blink: full or empty first slot by rem_tick `[50C0]` bit 0 (set: full).
+- VERIFIED in PRINCE.EXE: `[437A]` / `[4380]` are the chtab pointers 2 (KID.DAT) and 5 (guard type); an image's far pointer is at
+  chtab + 6 + 4 * index. Kid: +366 = image 216 full, +36A = image 217 empty (KID.DAT 617 / 618, 6 x 5 triangles), both blitter 0.
+  Guard: +6 = image 0 (751 of GUARD / FAT / VIZIER / SHADOW.DAT, in the guard's palette; SKEL.DAT's is a 1 x 1 blank) for both: full
+  slots blitter 0, empty slots blitter 9 (black, i.e. not seen). Drawn by `flow::overlay` (`flow::marker`).
 - Flash: flash_if_hurt `5374`: flash_time `[438E]` > 0 -> flash with `[4ED2]`; else hitp_delta < 0 -> **red (12)** for that frame
   (`2E60`, removed by `5392`). Colours used: 15 white (Jaffar 18, unite 18, shadow killed 5), 14 yellow (sword 8), 4 (potions 2/4).
 

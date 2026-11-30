@@ -221,6 +221,37 @@ pub struct HofCell(usize, bool);
 #[derive(Component)]
 pub struct Heart(bool, u8);
 
+/// Hit-point marker images (draw_kid_hp 0000:1115, draw_guard_hp 1184, VERIFIED in PRINCE.EXE): the kid's chtab 2 images 217
+/// empty / 216 full (KID.DAT 618 / 617), the guard's chtab 5 image 0 (751 of the guard-type file, in the guard's palette). His
+/// empty slots blit that image with blitter 9 (black), so they are not seen. DOS: 6 x 5 triangles; Mac: 8 x 7.5 flasks (16 x 15 2x art).
+const KID_HP: [u8; 2] = [217, 216];
+const GUARD_HP: u8 = 0;
+/// Window px per DOS px of the markers; slot i is `max(7, width + 1)` DOS px from the screen edge (the original's 7 px pitch;
+/// the Mac's 8 px flasks get 9 so they do not overlap)
+const HP_PX: f32 = 3.0;
+type MarkerCache = HashMap<(u8, u8, bool, u8), Option<(Handle<Image>, Vec2)>>;
+
+/// The marker image (kind 255 = KID.DAT, else the guard type; `kid::decoded`) and its size in DOS px; None if it is missing.
+fn marker(a: &KidAssets, imgs: &mut Assets<Image>, cache: &mut MarkerCache, key: (u8, u8, bool, u8)) -> Option<(Handle<Image>, Vec2)> {
+    cache
+        .entry(key)
+        .or_insert_with(|| {
+            let (im, pal) = kid::decoded(a, key.0, key.1, key.2, key.3, true)?;
+            if im.width * im.height <= 1 {
+                return None; // SKEL.DAT's 751 is a 1 x 1 blank (the skeleton shows no hit points)
+            }
+            let rgba = im.pixels.iter().flat_map(|&p| {
+                let [r, g, b] = pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
+                [r, g, b, if p == 0 { 0 } else { 255 }]
+            });
+            let mut img = Image::new(Extent3d { width: im.width as u32, height: im.height as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba.collect(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+            img.sampler = ImageSampler::nearest();
+            let (w, h) = im.dos_size();
+            Some((imgs.add(img), Vec2::new(w, h)))
+        })
+        .clone()
+}
+
 const CENTRED: usize = usize::MAX; // layer x: centre the visible pixels on the picture
 /// The title and story pictures, RGBA, 320x200 times `k`: the scale of the title picture 51 (2 for the Mac art at its own
 /// 640x400, `image::decode_native`; layer positions stay in DOS px). Title pictures (palette 50) are opaque; pages (frame 41 + a
@@ -316,11 +347,12 @@ pub fn setup(mut cmds: Commands, mut imgs: ResMut<Assets<Image>>, mut f: ResMut<
         p.spawn((Text::new(""), font(22.0), gold.clone(), Label::Hint));
     });
     f.pics = pics.unwrap_or_default();
-    // HUD: kid hit points left, text in the middle, guard hit points right (the original's bottom line)
+    // HUD: kid hit points left, text in the middle, guard hit points right (the original's bottom line; the guard's slot 0 is
+    // the rightmost); `overlay` sizes the slots and sets their images
     let hearts = |p: &mut ChildSpawnerCommands, guard: bool| {
-        p.spawn(Node { column_gap: Val::Px(4.0), ..default() }).with_children(|p| {
+        p.spawn(Node { flex_direction: if guard { FlexDirection::RowReverse } else { FlexDirection::Row }, align_items: AlignItems::Center, ..default() }).with_children(|p| {
             for i in 0..10 {
-                p.spawn((Node { width: Val::Px(12.0), height: Val::Px(16.0), border: UiRect::all(Val::Px(2.0)), ..default() }, BorderColor::all(Color::NONE), BackgroundColor(Color::NONE), Heart(guard, i)));
+                p.spawn((Node::default(), ImageNode { color: Color::NONE, ..default() }, BorderColor::all(Color::NONE), BackgroundColor(Color::NONE), Heart(guard, i)));
             }
         });
     };
@@ -755,9 +787,10 @@ pub fn overlay(
     f: Res<Flow>,
     mut q: Query<(&Overlay, &mut Visibility, &mut BackgroundColor), Without<Heart>>,
     mut labels: Query<(&Label, &mut Text)>,
-    mut hearts: Query<(&Heart, &mut Node, &mut BackgroundColor, &mut BorderColor)>,
+    mut hearts: Query<(&Heart, &mut Node, &mut ImageNode, &mut BackgroundColor, &mut BorderColor)>,
     (hof, time): (Res<Hof>, Res<Time>),
     mut cells: Query<(&HofCell, &mut Text, &mut TextColor), Without<Label>>,
+    (a, mut imgs, mut cache): (Res<KidAssets>, ResMut<Assets<Image>>, Local<MarkerCache>),
 ) {
     let s = *state.get();
     // the hall of fame over its picture once the wipe is done; the entry being named in gold with a blinking cursor
@@ -807,22 +840,79 @@ pub fn overlay(
             t.0 = text;
         }
     }
-    // the guard's hit points only while he is in the shown room (the mouse has none)
-    let guard = w.guard.as_ref().filter(|gd| gd.room as usize == g.room && gd.charid != 24).map(|gd| (gd.hp, gd.hp_max));
-    for (Heart(is_guard, i), mut n, mut bg, mut border) in &mut hearts {
-        let (hp, max, c) = if *is_guard { guard.map_or((0, 0, Color::NONE), |(hp, m)| (hp, m, Color::srgb(0.3, 0.6, 1.0))) } else { (w.kid.hp, w.kid.hp_max, Color::srgb(0.95, 0.15, 0.1)) };
+    // the guard's hit points only while he is in the shown room; none for the skeleton, the mouse, or the shadow except on level 12
+    let guard = w.guard.as_ref().filter(|gd| gd.room as usize == g.room && !matches!(gd.charid, 4 | 24) && (gd.charid != 1 || w.level_no == 12));
+    // one hit point: the first slot blinks, drawn empty while rem_tick bit 0 is clear (0000:1236; the kid's not on level 15)
+    let blink = w.progress.rem_tick & 1 == 0;
+    let palace = kid::palace(w.level_no);
+    for (Heart(is_guard, i), mut n, mut img, mut bg, mut border) in &mut hearts {
+        let (hp, max, c) = if *is_guard { guard.map_or((0, 0, Color::NONE), |gd| (gd.hp, gd.hp_max, Color::srgb(0.3, 0.6, 1.0))) } else { (w.kid.hp, w.kid.hp_max, Color::srgb(0.95, 0.15, 0.1)) };
         let i = *i as i32;
-        let display = if i < max { Display::Flex } else { Display::None };
-        if n.display != display {
-            n.display = display;
+        let full = i < hp && !(hp == 1 && blink && (*is_guard || w.level_no != 15));
+        let key = match guard.filter(|_| *is_guard) {
+            Some(gd) => (w.guard_type.max(0) as u8, GUARD_HP, palace, gd.colour),
+            None => (255, KID_HP[full as usize], false, 0),
+        };
+        let pic = marker(&a, &mut imgs, &mut cache, key);
+        let mut want = n.clone();
+        want.display = if i < max { Display::Flex } else { Display::None };
+        let gap = |px: f32| if *is_guard { UiRect::left(Val::Px(px)) } else { UiRect::right(Val::Px(px)) };
+        let tint = match &pic {
+            Some((h, size)) => {
+                (want.width, want.height, want.border, want.margin) = (Val::Px(size.x * HP_PX), Val::Px(size.y * HP_PX), UiRect::ZERO, gap((7f32.max(size.x + 1.0) - size.x) * HP_PX));
+                if img.image != *h {
+                    img.image = h.clone();
+                }
+                bg.set_if_neq(BackgroundColor(Color::NONE));
+                border.set_if_neq(BorderColor::all(Color::NONE));
+                if full || !*is_guard { Color::WHITE } else { Color::NONE }
+            }
+            None => {
+                // fallback when the image is missing: the boxes, filled below hp
+                (want.width, want.height, want.border, want.margin) = (Val::Px(12.0), Val::Px(16.0), UiRect::all(Val::Px(2.0)), gap(4.0));
+                bg.set_if_neq(BackgroundColor(if full { c } else { Color::NONE }));
+                border.set_if_neq(BorderColor::all(c));
+                Color::NONE
+            }
+        };
+        if img.color != tint {
+            img.color = tint;
         }
-        bg.set_if_neq(BackgroundColor(if i < hp { c } else { Color::NONE }));
-        border.set_if_neq(BorderColor::all(c));
+        n.set_if_neq(want);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    /// The hit-point marker ids (skips without the data): DOS KID.DAT 617 full / 618 empty and 751 of the guard, fat guard,
+    /// vizier and shadow files are 6 x 5 triangles (the skeleton's 751 is blank: no marker); the Mac's are 16 x 15 flasks at 2x (8 x 7.5 DOS px).
+    #[test]
+    fn hit_point_markers_are_the_original_images() {
+        use super::{marker, GUARD_HP, KID_HP};
+        let check = |a: &crate::kid::KidAssets, size: bevy::math::Vec2| {
+            let (mut imgs, mut cache) = (bevy::asset::Assets::default(), Default::default());
+            for key in [(255, KID_HP[0], false, 0), (255, KID_HP[1], false, 0), (0, GUARD_HP, false, 0), (0, GUARD_HP, true, 3), (1, GUARD_HP, false, 0), (3, GUARD_HP, true, 0), (4, GUARD_HP, false, 0)] {
+                assert_eq!(marker(a, &mut imgs, &mut cache, key).map(|m| m.1), Some(size), "{key:?}");
+            }
+            assert!(marker(a, &mut imgs, &mut cache, (2, GUARD_HP, false, 0)).is_none(), "skeleton");
+            let full = crate::kid::decoded(a, 255, KID_HP[1], false, 0, false).unwrap();
+            full.0.pixels
+        };
+        let dir = std::env::var("POP_DATA").unwrap_or_else(|_| format!("{}/../../Original_data", env!("CARGO_MANIFEST_DIR")));
+        if std::path::Path::new(&format!("{dir}/PRINCE.EXE")).exists() {
+            // the kid's full triangle points right: 2, 4, 6, 4, 2 pixels per row
+            let px = check(&crate::kid::KidAssets::load(&dir), bevy::math::Vec2::new(6.0, 5.0));
+            let widths: Vec<usize> = px.chunks(6).map(|r| r.iter().filter(|&&p| p != 0).count()).collect();
+            assert_eq!(widths, [2, 4, 6, 4, 2]);
+        } else {
+            eprintln!("skipping DOS: no Original_data");
+        }
+        let Some(img) = std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))) else { return eprintln!("skipping: no Mac image") };
+        let dir = img.to_string_lossy().into_owned();
+        pop_core::vfs::mount(&dir, pop_core::mac::Mac::open(&img).unwrap().files());
+        check(&crate::kid::KidAssets::load(&dir), bevy::math::Vec2::new(8.0, 7.5));
+    }
+
     #[test]
     fn only_enter_space_and_esc_skip() {
         use bevy::prelude::*;

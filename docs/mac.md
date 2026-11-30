@@ -85,6 +85,13 @@ slots match the DOS images at both bases by size ratio 2.0); 1360 / 2360 -> 360+
 `tiles::resolve` (1200 + v first) then took 1295 / 1249 for the pillar and the door post, which have no voxel model (`COLUMN_IDS`
 holds 295 / 249), so they were drawn as flat boxes whose squeezed side faces stood as a thin second rod beside every pillar and post.
 
+Hit-point markers: the Mac has no separate marker block. Its flasks sit at the DOS marker slots, so the conversion already puts
+them at the DOS ids: KID.DAT 617 (block 400 slot 217, red full flask) / 618 (slot 218, the empty flask, black inside) and 751 of
+GUARD / FAT / SHADOW / VIZIER (blocks 1750 / 3750 / 4750 / 5750 slot 1, a full flask: magenta, orange, grey, blue; fixed clut entries, not the guard colour entries 105+, so every plain guard's is magenta); 16 x 15 at
+2x, 8 x 7.5 DOS px (DOS: 6 x 5 triangles). There is no empty guard flask, as on DOS (empty guard slots are blitted black there). The HUD
+(`flow::marker`) uses the DOS rule for both sources and spaces the 8 px flasks 9 px apart instead of 7 (INFERRED: the Mac's own HUD
+layout was not decoded).
+
 Tile shapes (blocks 1200, 2200, 1360, 2360) are brought into the DOS image's frame before halving (`mac::tile_shape`), checked
 side by side against every DOS image of VDUNGEON / VPALACE (contact sheets) and in all rooms of the palace levels 4, 5, 6, 10, 11, 14
 and the dungeon levels 1, 7, 12; test `tile_images_match_the_dos_kind` (every image the DOS files have is the DOS size within 4 px,

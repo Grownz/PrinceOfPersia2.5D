@@ -5,6 +5,9 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Fixed
+- The hit-point markers at the bottom of the screen are the original images instead of coloured boxes: the small triangles of the DOS version (KID.DAT 617 full / 618 empty for the Prince, 751 of the guard's file in his colours for the guard; his empty slots stay dark like in the original) and the flasks of the Mac version (the same ids, at the Mac's double resolution). The guard's markers run from the right edge leftwards, none are shown for the skeleton or the shadow (except on level 12), and a last hit point blinks like in the original. Without the image the boxes stay as a fallback.
+
 ## [0.7.5] - 2026-11-29
 
 ### Added
