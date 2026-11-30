@@ -284,7 +284,11 @@ fn main() {
         .add_systems(OnExit(flow::Screen::Paused), audio::resume)
         .add_systems(
             FixedUpdate,
-            (audio::before_step, |mut g: ResMut<Game>, a: Res<kid::KidAssets>, mut latch: ResMut<kid::Latch>, keys: Res<ButtonInput<KeyCode>>, map: Res<settings::KeyMap>, pads: Query<&Gamepad>, set: Res<settings::Settings>| {
+            (audio::before_step, |mut g: ResMut<Game>, a: Res<kid::KidAssets>, mut latch: ResMut<kid::Latch>, keys: Res<ButtonInput<KeyCode>>, map: Res<settings::KeyMap>, pads: Query<&Gamepad>, set: Res<settings::Settings>, p: Option<Res<room::Palette>>| {
+                // the exit climb starts only in the doorway the tile set draws (docs/tiles.md 8.1)
+                if let Some(area) = p.and_then(|p| p.exit_door_area(kid::palace(g.level))) {
+                    g.world.exit_door_area = area;
+                }
                 kid::fixed_step(&mut g, &a, &mut latch, kid::pressed(&keys, &map, &pads), set.quick_input);
             }, audio::fixed, puffs::collect)
                 .chain()

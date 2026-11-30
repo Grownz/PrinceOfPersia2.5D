@@ -5,6 +5,9 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Changed
+- The exit stairs start only when the Prince stands in the doorway (tester feedback, a deliberate change from the original): Up climbs the stairs only while the centre of his figure is between the door's posts as they are drawn (from the left door tile's cell: DOS dungeon 42..=80 px, DOS palace 39..=87, Mac dungeon 49..=76, Mac palace 45..=78; docs/tiles.md 8.1). The original took Up anywhere on the door tile or the tile on either side. Elsewhere Up jumps as it does away from a door.
+
 ### Fixed
 - Landing sounds: a fall now plays the original's sounds on touchdown (17 soft, 16 hurt, 0 fatal); `do_fall` pushed none, so DOS and Mac were silent.
 - Fall scream: the Prince screams (sound 1) once when his fall speed first reaches 31, as in the original (`do_fall`); it was never played. Guards do not scream (not documented).

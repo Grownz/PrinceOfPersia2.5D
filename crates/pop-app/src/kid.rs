@@ -347,13 +347,7 @@ fn hang_dx(charid: u8, frame: u8, facing_left: bool) -> f32 {
     if facing_left { LEDGE_AWAY[0] * k } else { -LEDGE_AWAY[1] * k }
 }
 
-/// 7.3: screen x (320 px wide) of the image's left edge (facing left) or exclusive right edge (facing right).
-pub(crate) fn screen_x(x: u8, dx: i8, flags: u8, facing_left: bool) -> i32 {
-    let dir_byte: u8 = if facing_left { 0xFF } else { 0 };
-    let dxs = if facing_left { -(dx as i32) } else { dx as i32 };
-    let parity = (((flags ^ dir_byte) & 0x80) == 0) as i32;
-    (2 * (x as i32 + dxs) - 116 + parity) * 320 / 280
-}
+pub(crate) use pop_core::kid::screen_x;
 
 /// Build the world for `p` (restart, next level, new game, the demo level 0). Cutscenes: see `flow` and `cutscene`.
 /// Dev hook POP_MINUTES=<n>: n minutes left at a level start (screenshots of the time-of-day grade); not the demo.

@@ -497,7 +497,10 @@ impl TileSet {
         // chtab 6 uses palette 200, chtab 7 (resources 361..377) palette 360 (docs 4)
         let (p200, p360) = (pal(200), pal(360));
         let exit_gap = match (one.get(&237), one.get(&239)) {
-            (Some(l), Some(r)) => Some(((opaque_cols(l, 20).map_or(0, |c| c.0) + 1..l.width).find(|&x| l.pixels[20 * l.width + x] == 0).unwrap_or(0) as f32, 32.0 + opaque_cols(r, 20).map_or(r.width, |c| c.0) as f32)),
+            (Some(l), Some(r)) => {
+                let (lo, hi) = pop_core::kid::exit_door_area(l, r);
+                Some(((lo - 32) as f32, (hi + 1 - 32) as f32))
+            }
             _ => None,
         };
         let exit_top = one.get(&237).zip(one.get(&238)).map_or(EXIT_FRAME_H, |(f, l)| exit_top(f, l));

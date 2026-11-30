@@ -53,6 +53,11 @@ impl Palette {
         self.tiles[1].iter().flat_map(|t| t.floor_mats().cloned()).collect()
     }
 
+    /// The exit doorway as drawn by the tile set (`World::exit_door_area`; None: procedural tiles keep the default).
+    pub fn exit_door_area(&self, palace: bool) -> Option<(i32, i32)> {
+        self.tiles[palace as usize].as_ref()?.exit_gap.map(|g| (g.0 as i32 + 32, g.1 as i32 + 31))
+    }
+
     /// The steel material of the voxel objects (None: procedural tiles).
     pub fn steel(&self) -> Option<&Handle<StandardMaterial>> {
         self.items.as_ref().map(|i| &i.steel)
