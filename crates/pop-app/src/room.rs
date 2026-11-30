@@ -661,14 +661,21 @@ pub fn flicker(g: Res<Game>, p: Res<Palette>, time: Res<Time>, mode: Res<crate::
 const WOBBLE_DY: f32 = 0.05;
 const WOBBLE_ROLL: f32 = 0.08;
 
+/// Knocked loose floor: the roll that lifts one edge and lowers the other by `KNOCK_PX` screen px (half a tile from the axis);
+/// the original's tilted images differ by 1 px, the slab rocks a little more so the 4 ticks read clearly in 3D.
+const KNOCK_PX: f32 = 1.5;
+const KNOCK_ROLL: f32 = KNOCK_PX * TILE_H / TILE_H_PX as f32 / 0.5;
+
 /// Wobble of a loose floor from its modifier (docs/tiles.md 5.1/5.3) and the tick progress `alpha`: (lift, roll).
-/// 0x80..0x83 = knocked (shake for 4 ticks, decaying to 0 at 0x84); 1..10 = about to fall (growing); else still.
-/// One bounce per tick, the roll changes side every tick; `alpha` makes it continuous between ticks.
+/// 0x80..0x83 = knocked: the original swaps two tilted images (269..274, docs/level_render_check.md) every tick for the 4 ticks,
+/// so the slab rocks to alternate sides, fully tilted at each tick and eased through level between them, still at 0x84.
+/// 1..10 = about to fall: one bounce per tick, the roll changes side every tick, growing. Else still. Continuous in `alpha`.
 pub fn wobble(m: u8, alpha: f32) -> (f32, f32) {
     let (k, amp) = match m {
         0x80..=0x83 => {
-            let k = (m & 0x7F) as f32 + alpha;
-            (k, (1.0 - k / 4.0).max(0.0))
+            let side = |i: u8| match i { 0..=3 => 1.0 - 2.0 * (i % 2) as f32, _ => 0.0 };
+            let (i, s) = (m & 0x7F, alpha * alpha * (3.0 - 2.0 * alpha));
+            return (0.0, KNOCK_ROLL * (side(i) * (1.0 - s) + side(i + 1) * s));
         }
         1..=10 => {
             let k = m as f32 + alpha;
@@ -1312,11 +1319,13 @@ mod tests {
     fn wobble_follows_the_trob_state() {
         assert_eq!(wobble(0, 0.5), (0.0, 0.0));
         assert_eq!(wobble(0xF5, 0.5), (0.0, 0.0)); // level 13 countdown: still
-        // knock: decays to nothing at 0x84 (0x83 + alpha 1)
-        let (d1, _) = wobble(0x80, 0.5);
-        let (d3, _) = wobble(0x83, 0.5);
-        assert!(d1 > d3 && d3 > 0.0 && d1 <= WOBBLE_DY);
-        assert!(wobble(0x83, 1.0).0.abs() < 1e-6);
+        // knock: fully tilted to alternate sides at each of the 4 ticks (the original's two images), level between them, still at 0x84
+        let tilt: Vec<f32> = (0x80..=0x83).map(|m| wobble(m, 0.0).1).collect();
+        assert_eq!(tilt, vec![KNOCK_ROLL, -KNOCK_ROLL, KNOCK_ROLL, -KNOCK_ROLL]);
+        assert!(wobble(0x81, 0.5).1.abs() < 1e-6 && wobble(0x83, 1.0).1.abs() < 1e-6);
+        assert!((wobble(0x80, 0.999).1 - wobble(0x81, 0.0).1).abs() < 1e-3);
+        // the tilted edge moves 1.5 screen px of the 63-px row up or down (the original's images: 1 px)
+        assert!((KNOCK_ROLL * 0.5 - 1.5 * TILE_H / TILE_H_PX as f32).abs() < 1e-6);
         // about to fall: the roll changes side every tick, bounded
         let (r1, r2) = (wobble(3, 0.5).1, wobble(4, 0.5).1);
         assert!(r1 * r2 < 0.0 && r1.abs() <= WOBBLE_ROLL);

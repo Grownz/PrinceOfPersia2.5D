@@ -132,8 +132,11 @@ the same thing, with the images of both sets:
   the fall speed), the lip 274 3 px below the face, the right piece 272 one column to the right; 274 alone at y 174 on the last frame.
 * After landing: the debris 297 / 300 on the floor below (bottom 189), as the port draws it.
 
-So 269..274 are the loose floor's shake and fall frames, not other tile pieces. The port animates the slab geometrically (roll and bounce
-of `room.rs::wobble`) with the plain floor texture; the original swaps between two nearly identical images (a few shifted pixels).
+So 269..274 are the loose floor's shake and fall frames, not other tile pieces. The port animates the slab geometrically (`room.rs::wobble`)
+with the plain floor texture; the original swaps between two nearly identical images (a few shifted pixels): A lowers the right half
+of the lip by 1 px, B the left half. For a knock (modifiers 0x80..0x83) the slab rocks to alternate sides every tick, its edges 1.5 px
+(of the 63-px row) up and down at each tick and eased through level in between, still at 0x84; until 0.7.5 it made one decaying bounce
+per tick that was level at every tick (edges 7 / 5 / 3 / 1 screen px at mid-tick at 1280 x 720, 0 at the ticks), which players missed.
 Which tick shows A or B is not measured (frames are captured at about 60 ms, the logic ticks at 83 ms); a tick-exact capture would need
 the counter in `tools/tick_trace` while grabbing. Using A / B as textures would change a handful of pixels on the lip and face.
 
