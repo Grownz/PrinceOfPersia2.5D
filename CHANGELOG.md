@@ -10,6 +10,8 @@ The original game data is never part of the repository or a release; see `docs/P
 - Fall scream: the Prince screams (sound 1) once when his fall speed first reaches 31, as in the original (`do_fall`); it was never played. Guards do not scream (not documented).
 - Mac data, SoundFont and AdLib music: the Bass's lowest notes (keys 14..35, 136 of 589) sound an octave or more up, like the sampler already did (floor E1 = MIDI 28 instead of a rumble below 33 Hz); the sampler keeps its floor of MIDI 24. DOS music is unchanged.
 - Mac data, cutscenes: the voxel figures (princess, vizier) are built from the 2x art like the game's figures, in finer voxels, instead of the 1x art with its thick black outlines. The PC data is unchanged.
+- The exit door stood 16 px (half a tile) too far right, so the prince climbed the stairs beside the doorway instead of through it. The frame, doorway, stairs, door panel and lintel now sit where the original draws them, and the prince goes up the middle of the stairs (flat and voxel objects, sprite and voxel figures, classic and enhanced, PC and Mac data). The torch holders and flames moved 16 px left with it, so the torch left of an exit is no longer hidden behind the frame.
+- Loose floors knocked by a jump against the ceiling or a landing visibly rattle for the whole 4 ticks: they rock to alternate sides every tick like the original's two shake images, instead of one small bounce that faded out and was level at every tick. All render paths, PC and Mac data; the game logic is unchanged.
 
 ## [0.7.5] - 2026-11-29
 

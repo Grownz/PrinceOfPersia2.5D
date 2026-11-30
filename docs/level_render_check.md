@@ -87,6 +87,11 @@ across the back wall, thin door and torch pieces; in level 12 rooms 11 / 16 / 18
 * The dungeon wall's dark top course is image 373 in palette 360 index 10 (88, 112, 128 on screen); the port uses palette 360 for
   chtab 7, which agrees.
 * Torch holder and flame: one column to the right of the torch's tile; fixed in `room.rs` (`TORCH_DX`).
+* Exit frame (237 / 239 + 32) and torch holder: drawn 32 px right of their cell, which is half a column right of the port's tile
+  (tile c = screen px 32c + 16 .. 32c + 48, the sprites are shifted left by 16 px in `kid::world_pos`): `room.rs` `EXIT_DX` /
+  `TORCH_DX` = 0.5. With a whole column the frame stood 16 px right of the prince climbing the stairs (seq 70, x = X0 + 14 col + 10),
+  so he went up beside the doorway; now his centre is about -2 px from the doorway's at frame 222 (original -2.5), and the torches
+  beside an exit keep their 17 / 21 px from the frame.
 
 ## Differences to the port (`tiles.rs`, `room.rs`) not changed
 
@@ -127,8 +132,11 @@ the same thing, with the images of both sets:
   the fall speed), the lip 274 3 px below the face, the right piece 272 one column to the right; 274 alone at y 174 on the last frame.
 * After landing: the debris 297 / 300 on the floor below (bottom 189), as the port draws it.
 
-So 269..274 are the loose floor's shake and fall frames, not other tile pieces. The port animates the slab geometrically (roll and bounce
-of `room.rs::wobble`) with the plain floor texture; the original swaps between two nearly identical images (a few shifted pixels).
+So 269..274 are the loose floor's shake and fall frames, not other tile pieces. The port animates the slab geometrically (`room.rs::wobble`)
+with the plain floor texture; the original swaps between two nearly identical images (a few shifted pixels): A lowers the right half
+of the lip by 1 px, B the left half. For a knock (modifiers 0x80..0x83) the slab rocks to alternate sides every tick, its edges 1.5 px
+(of the 63-px row) up and down at each tick and eased through level in between, still at 0x84; until 0.7.5 it made one decaying bounce
+per tick that was level at every tick (edges 7 / 5 / 3 / 1 screen px at mid-tick at 1280 x 720, 0 at the ticks), which players missed.
 Which tick shows A or B is not measured (frames are captured at about 60 ms, the logic ticks at 83 ms); a tick-exact capture would need
 the counter in `tools/tick_trace` while grabbing. Using A / B as textures would change a handful of pixels on the lip and face.
 
