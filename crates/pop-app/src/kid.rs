@@ -290,7 +290,7 @@ fn bloody(im: &mut image::Image, pal: &mut Vec<[u8; 3]>, level: u8) {
 
 /// The decoded image and its palette (see `material_for`).
 /// (`native`: at its own resolution, the Mac art at 2x via `image::decode_native`; else at the DOS size, for the voxel figures)
-fn decoded(a: &KidAssets, kind: u8, n: u8, pal_palace: bool, colour: u8, native: bool) -> Option<(image::Image, Vec<[u8; 3]>)> {
+pub(crate) fn decoded(a: &KidAssets, kind: u8, n: u8, pal_palace: bool, colour: u8, native: bool) -> Option<(image::Image, Vec<[u8; 3]>)> {
     let coloured: Vec<[u8; 3]>;
     let (dat, pal) = if kind == 254 {
         (&a.pdat, &a.sword_pal)

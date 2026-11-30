@@ -572,12 +572,13 @@ fn debug_set(a: &kid::KidAssets, level: &Level, n: usize) -> sim::World {
     let mut w = sim::World::new(a.data.clone(), l, n);
     kid::minutes_hook(&mut w);
     w.kid.have_sword |= val("guard").is_some(); // the fight hook: the kid can draw his sword at once
-    // kidhp=N / guardhp=N: hit points of the fighters (a guard with 1 dies from the first hit)
-    if let Some(n) = val("kidhp").and_then(|v| v.parse::<i32>().ok()) {
-        (w.kid.hp, w.kid.hp_max) = (n, n);
+    // kidhp=N / guardhp=N: hit points of the fighters (a guard with 1 dies from the first hit); N/MAX: N of MAX (empty HUD slots)
+    let hp = |k: &str| val(k).and_then(|v| { let (n, m) = v.split_once('/').unwrap_or((&v, &v)); Some((n.parse::<i32>().ok()?, m.parse::<i32>().ok()?)) });
+    if let Some(n) = hp("kidhp") {
+        (w.kid.hp, w.kid.hp_max) = n;
     }
-    if let (Some(n), Some(gd)) = (val("guardhp").and_then(|v| v.parse::<i32>().ok()), w.guard.as_mut()) {
-        (gd.hp, gd.hp_max) = (n, n);
+    if let (Some(n), Some(gd)) = (hp("guardhp"), w.guard.as_mut()) {
+        (gd.hp, gd.hp_max) = n;
     }
     w.leveldoor_open = val("door").and_then(|v| v.parse().ok()).unwrap_or(w.leveldoor_open);
     // exit=1: every exit door stands open and the level counts as started elsewhere, so "up" in front of it climbs the stairs
