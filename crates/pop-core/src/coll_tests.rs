@@ -234,3 +234,20 @@ fn landing_sounds() {
         assert_eq!(sounds.last(), Some(&snd), "fall_y {fall_y}: {sounds:?}");
     }
 }
+
+/// docs/mechanics.md 3.3: a two-row fall screams (sound 1) once, then lands fatally (0).
+#[test]
+fn fall_scream_once_before_landing() {
+    if crate::no_game_data() { return; }
+    let tiles: Vec<_> = (2..8).flat_map(|c| [(1, c, 0, 0), (1, c, 1, 0)]).collect();
+    let r = rig(1, &tiles, &[], &[]);
+    let env = r.env();
+    let mut k = Kid::spawn_standing(&env);
+    k.force(&env, 144, 55, 0, false, 106, 4, 12, (0, 15));
+    let mut sounds = vec![];
+    for _ in 0..30 {
+        k.tick(&env, NONE);
+        sounds.extend(std::mem::take(&mut k.events).into_iter().filter_map(|e| if let crate::kid::Event::Sound(n) = e { Some(n) } else { None }));
+    }
+    assert_eq!(sounds, [1, 0]);
+}

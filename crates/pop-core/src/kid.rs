@@ -174,6 +174,8 @@ pub struct Kid {
     pub row: i32,
     pub fall_x: i8,
     pub fall_y: i8,
+    /// the fall scream (sound 1) played; reset where fall_y resets
+    screamed: bool,
     repeat: u8,
     pub seq: usize,
     cur: Vec<Op>,
@@ -355,7 +357,7 @@ impl Kid {
     /// savekid after uniting (0000:4805..4831): the kid takes over the Char record of the shadow (HP and charid stay).
     pub fn copy_char_from(&mut self, o: &Kid) {
         (self.x, self.y, self.facing_left, self.frame, self.action, self.room, self.row) = (o.x, o.y, o.facing_left, o.frame, o.action, o.room, o.row);
-        (self.fall_x, self.fall_y, self.repeat, self.sword, self.alive) = (o.fall_x, o.fall_y, o.repeat, o.sword, o.alive);
+        (self.fall_x, self.fall_y, self.screamed, self.repeat, self.sword, self.alive) = (o.fall_x, o.fall_y, o.screamed, o.repeat, o.sword, o.alive);
         (self.seq, self.cur, self.cur_at, self.pc) = (o.seq, o.cur.clone(), o.cur_at, o.pc);
     }
 
@@ -937,7 +939,7 @@ impl Kid {
         let w = self.dist_weight(env);
         self.forward(w);
         self.y = Y_LAND[(self.row + 1).clamp(0, 4) as usize] as u8;
-        self.fall_y = 0;
+        (self.fall_y, self.screamed) = (0, false);
         self.start_seq(env, 15);
         self.play_seq(env);
         self.grab_timer = 12;
@@ -1083,7 +1085,7 @@ impl Kid {
                 Op::Action(a) => self.action = a,
                 Op::SetFall(x, y) => {
                     self.fall_x = x;
-                    self.fall_y = y;
+                    (self.fall_y, self.screamed) = (y, false);
                 }
                 Op::Up => {
                     self.row -= 1;
@@ -1334,7 +1336,7 @@ impl Kid {
             self.forward(-5);
             return;
         }
-        self.fall_y = 0;
+        (self.fall_y, self.screamed) = (0, false);
         let hard = matches!(self.frame, 24 | 25 | 40..=42 | 102..=106);
         self.start_seq(env, if hard { 46 } else { 47 });
         self.play_seq(env);
@@ -1535,7 +1537,7 @@ impl Kid {
         self.y = Y_LAND[(self.row + 1).clamp(0, 4) as usize] as u8;
         self.x = (X0 + COL_W * col + 10) as u8;
         self.forward(8);
-        self.fall_y = 0;
+        (self.fall_y, self.screamed) = (0, false);
         self.events.push(Event::Sound(48));
         self.take_hp(100);
         self.start_seq(env, 51);
@@ -1642,6 +1644,11 @@ impl Kid {
 
     /// do_fall (0000:5E98) and land (0000:5EF8)
     fn do_fall(&mut self, env: &Env) {
+        // the docs name only the prince's scream (the guards' record is not documented to scream)
+        if self.fall_y >= 31 && !self.screamed && self.charid == 0 {
+            self.screamed = true;
+            self.events.push(Event::Sound(1));
+        }
         let land = Y_LAND[(self.row + 1).clamp(0, 4) as usize];
         // unsigned 16-bit compare: row -1 (y_land -8) never lands
         if land as u16 > self.y as u16 {
@@ -1702,7 +1709,7 @@ impl Kid {
         }
         self.start_seq(env, seq);
         self.play_seq(env);
-        self.fall_y = 0;
+        (self.fall_y, self.screamed) = (0, false);
     }
 
     // ---------------------------------------------------------------- room change (docs 10)

@@ -546,7 +546,7 @@ impl Kid {
         if !dead {
             self.start_seq(env, 74);
             self.y = Y_LAND[(self.row + 1).clamp(0, 4) as usize] as u8;
-            self.fall_y = 0;
+            (self.fall_y, self.screamed) = (0, false);
         } else {
             let (col, d) = (self.col(env), self.dir());
             let behind = self.tile(env, col - d, self.row);
@@ -563,7 +563,7 @@ impl Kid {
                     }
                 }
                 self.y = Y_LAND[(self.row + 1).clamp(0, 4) as usize] as u8;
-                self.fall_y = 0;
+                (self.fall_y, self.screamed) = (0, false);
             } else {
                 self.forward(dist - 20);
                 self.row += 1;
@@ -578,7 +578,7 @@ impl Kid {
     pub(crate) fn bump_into_opponent(&mut self, env: &Env) {
         if self.sh.can_see >= 2 && self.sword == 0 && self.opp.present && self.opp.sword != 0 && self.opp.action < 2 && self.facing_each_other() && self.opp_dist().abs() <= 15 {
             self.y = Y_LAND[(self.row + 1).clamp(0, 4) as usize] as u8;
-            self.fall_y = 0;
+            (self.fall_y, self.screamed) = (0, false);
             self.start_seq(env, 47);
             self.play_seq(env);
         }
