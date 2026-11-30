@@ -5,6 +5,9 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Fixed
+- The exit door stood 16 px (half a tile) too far right, so the prince climbed the stairs beside the doorway instead of through it. The frame, doorway, stairs, door panel and lintel now sit where the original draws them, and the prince goes up the middle of the stairs (flat and voxel objects, sprite and voxel figures, classic and enhanced, PC and Mac data). The torch holders and flames moved 16 px left with it, so the torch left of an exit is no longer hidden behind the frame.
+
 ## [0.7.5] - 2026-11-29
 
 ### Added

@@ -960,11 +960,11 @@ fn tile(b: &mut B, x: f32, y: f32, t: TileRef, lift: f32, idx: u8) {
         }
         ExitLeft | ExitRight if ex.is_some() && b.objects().is_some_and(|(_, o)| o.exit[(t.kind == ExitRight) as usize].is_some()) => {
             floor(b, &fl);
-            exit_voxel(b, x + 1.0, y, t, ex.as_ref().unwrap());      // the original draws the frame one column to the right (docs/level_render_check.md)
+            exit_voxel(b, x + EXIT_DX, y, t, ex.as_ref().unwrap());
         }
         ExitLeft | ExitRight => {
             floor(b, &fl);
-            let x = x + 1.0;
+            let x = x + EXIT_DX;
             match &ex {
                 // the frame image (without its floor rows) in front of the dark doorway, the lintel image above it
                 Some(f) => {
@@ -1044,8 +1044,8 @@ fn tile(b: &mut B, x: f32, y: f32, t: TileRef, lift: f32, idx: u8) {
             } else {
                 floor(b, &fl);
             }
-            // the original draws a torch's holder and flame in the next column (its right piece, docs/level_render_check.md:
-            // holder 346 at x + 32 px of the torch's cell, 6 of 6 torches in two rooms)
+            // the original draws a torch's holder and flame 32 px right of its cell (its right piece, docs/level_render_check.md:
+            // holder 346 at x + 32 px of the torch's cell, 6 of 6 torches in two rooms), half a column right of our tile
             let x = x + TORCH_DX;
             let top = Vec3::new(x + 0.5, y + TILE_H * 0.65, -0.8);
             let (c, s) = crate::fx::ember_rect(top.x, top.y);
@@ -1076,8 +1076,12 @@ fn tile(b: &mut B, x: f32, y: f32, t: TileRef, lift: f32, idx: u8) {
     }
 }
 
-/// A torch sits one column right of its tile in the original's picture (tiles to the right, in units of a tile).
-const TORCH_DX: f32 = 1.0;
+/// The original draws the exit frame (237 / 239) and a torch's holder 32 px right of their cell (docs/level_render_check.md),
+/// but tile cell c is the original's screen px 32c + 16 .. 32c + 48 (`kid::world_pos` shifts the sprites left by half a tile):
+/// so they start half a column right of the tile. The stairs climb (seq 70, x = X0 + 14 col + 10) then goes up the doorway's
+/// middle, and the torches beside an exit keep the original's 17 / 21 px from its frame.
+const EXIT_DX: f32 = 0.5;
+const TORCH_DX: f32 = EXIT_DX;
 
 /// Depth of the voxel items' sprite plane: the skeleton behind the figures (VOXEL_Z 0.25), the bottle in the middle of the tile (blocks span -0.5..0.5; it
 /// used to stand at the front edge at 0.4). A potion tile holds nothing else, so no pillar or gate shares its place.

@@ -87,6 +87,11 @@ across the back wall, thin door and torch pieces; in level 12 rooms 11 / 16 / 18
 * The dungeon wall's dark top course is image 373 in palette 360 index 10 (88, 112, 128 on screen); the port uses palette 360 for
   chtab 7, which agrees.
 * Torch holder and flame: one column to the right of the torch's tile; fixed in `room.rs` (`TORCH_DX`).
+* Exit frame (237 / 239 + 32) and torch holder: drawn 32 px right of their cell, which is half a column right of the port's tile
+  (tile c = screen px 32c + 16 .. 32c + 48, the sprites are shifted left by 16 px in `kid::world_pos`): `room.rs` `EXIT_DX` /
+  `TORCH_DX` = 0.5. With a whole column the frame stood 16 px right of the prince climbing the stairs (seq 70, x = X0 + 14 col + 10),
+  so he went up beside the doorway; now his centre is about -2 px from the doorway's at frame 222 (original -2.5), and the torches
+  beside an exit keep their 17 / 21 px from the frame.
 
 ## Differences to the port (`tiles.rs`, `room.rs`) not changed
 
