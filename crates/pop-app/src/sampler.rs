@@ -97,12 +97,7 @@ impl Sampler {
 /// sample slowed to a seventh does not even carry): such a note goes up whole octaves until its sounding pitch (key + the
 /// instrument's octave shift of `MAC_MAP`) is at least MIDI 24. Everything else plays exactly as written.
 pub fn fold_up(prog: usize, key: u8) -> u8 {
-    let shift = pop_core::midi::MAC_MAP.get(prog).map_or(0, |m| m.1 as i32);
-    let mut k = key as i32;
-    while k + shift < 24 && k < 115 {
-        k += 12;
-    }
-    k as u8
+    pop_core::midi::fold_up(prog, key, 24)
 }
 
 fn prepare(i: &Inst) -> Sample {

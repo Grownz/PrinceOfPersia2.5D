@@ -8,6 +8,7 @@ The original game data is never part of the repository or a release; see `docs/P
 ### Fixed
 - Landing sounds: a fall now plays the original's sounds on touchdown (17 soft, 16 hurt, 0 fatal); `do_fall` pushed none, so DOS and Mac were silent.
 - Fall scream: the Prince screams (sound 1) once when his fall speed first reaches 31, as in the original (`do_fall`); it was never played. Guards do not scream (not documented).
+- Mac data, SoundFont and AdLib music: the Bass's lowest notes (keys 14..35, 136 of 589) sound an octave or more up, like the sampler already did (floor E1 = MIDI 28 instead of a rumble below 33 Hz); the sampler keeps its floor of MIDI 24. DOS music is unchanged.
 
 ## [0.7.5] - 2026-11-29
 

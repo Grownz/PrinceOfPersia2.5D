@@ -153,6 +153,7 @@ impl Smf {
     pub fn remap_mac(&self, gm: bool) -> Smf {
         let pick = |p: u8| MAC_MAP.get(p as usize).map_or(0, |m| if gm { m.0 } else { m.2 });
         let shift = |p: u8| MAC_MAP.get(p as usize).map_or(0, |m| m.1 as i32);
+        let fold = |p: u8, key: u8| fold_up(p as usize, key, GM_BASS_FLOOR);
         let mut prog: [u8; 16] = std::array::from_fn(|c| c as u8);
         let mut held = std::collections::HashMap::new(); // (ch, key) -> shifted key, so a note off follows a program change
         let mut events = vec![Event { tick: 0, micros: 0, msg: Msg::Sysex { sub: 0, arg: 12 } }];
@@ -164,7 +165,8 @@ impl Smf {
                     Msg::Program { ch, prog: pick(p) }
                 }
                 Msg::NoteOn { ch, key, vel } => {
-                    let k = (key as i32 + shift(prog[ch as usize & 15])).clamp(0, 127) as u8;
+                    let p = prog[ch as usize & 15];
+                    let k = (fold(p, key) as i32 + shift(p)).clamp(0, 127) as u8;
                     held.insert((ch, key), k);
                     Msg::NoteOn { ch, key: k, vel }
                 }
@@ -175,6 +177,20 @@ impl Smf {
         }
         Smf { division: self.division, events, length_micros: self.length_micros }
     }
+}
+
+/// Lowest sounding key of a GM bass (E1): `remap_mac` folds the Mac Bass's notes below it up by octaves.
+pub const GM_BASS_FLOOR: i32 = 28;
+
+/// A Mac note that would sound below `floor` (its key + the instrument's octave shift of `MAC_MAP`) goes up whole octaves
+/// until it does not; everything else is unchanged. 136 of the Bass's 589 notes are that low (keys 14..35).
+pub fn fold_up(prog: usize, key: u8, floor: i32) -> u8 {
+    let shift = MAC_MAP.get(prog).map_or(0, |m| m.1 as i32);
+    let mut k = key as i32;
+    while k + shift < floor && k < 115 {
+        k += 12;
+    }
+    k as u8
 }
 
 fn vlq(d: &[u8], p: &mut usize) -> Option<u32> {
@@ -252,5 +268,23 @@ mod tests {
         let m = s.remap_mac(false).events.into_iter().map(|e| e.msg).collect::<Vec<_>>();
         assert!(m.contains(&Msg::NoteOn { ch: 0, key: 48, vel: 90 }) && m.contains(&Msg::NoteOff { ch: 0, key: 48 }) && m.contains(&Msg::Program { ch: 0, prog: 9 }));
         assert!(s.remap_mac(true).events.iter().any(|e| e.msg == Msg::Program { ch: 0, prog: 33 }));
+    }
+
+    /// Mac cues 24..56: after the remap no note sounds below the GM bass floor (SoundFont and OPL paths), for both banks.
+    #[test]
+    fn mac_remap_folds_bass_up() {
+        let Some(m) = crate::mac::tests::open_or_skip() else { return };
+        for (id, b) in m.music() {
+            let smf = Smf::parse(&b[1..]).unwrap();
+            for gm in [false, true] {
+                for e in smf.remap_mac(gm).events {
+                    if let Msg::NoteOn { key, .. } = e.msg {
+                        assert!(key as i32 >= GM_BASS_FLOOR, "cue {id}: key {key}");
+                    }
+                }
+            }
+        }
+        // a DOS cue (no Mac programs) is not touched by the remap path: a plain key stays as written
+        assert_eq!(fold_up(30, 60, GM_BASS_FLOOR), 60);
     }
 }
