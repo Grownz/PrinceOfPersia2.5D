@@ -705,15 +705,16 @@ fn voxel(c: &mut Cut, meshes: &mut Assets<Mesh>, file: u8, id: u16, pal_id: u16,
         return m.clone();
     }
     let dat = match file { 0 => c.pv.as_ref(), 1 => c.kid.as_ref(), _ => c.prince.as_ref() };
-    let m = dat.and_then(|dat| Some((image::palette(dat.get(pal_id)?)?, image::decode(dat.get(id)?)?))).map(|(pal, im)| {
+    let m = dat.and_then(|dat| Some((image::palette(dat.get(pal_id)?)?, image::decode_native(dat.get(id)?)?))).map(|(pal, im)| {
         let rgb = |p: u8| pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
-        let model = crate::voxel::VoxelModel::character(im.width, im.height, &im.pixels, mirrored, rgb);
-        meshes.add(model.mesh_with(
+        let model = crate::voxel::VoxelModel::character_k(im.width, im.height, &im.pixels, mirrored, rgb, im.scale);
+        meshes.add(model.mesh_k(
             |p| {
                 let [r, g, b] = rgb(p);
                 Color::srgb_u8(r, g, b).to_linear().to_f32_array()
             },
             smooth,
+            im.scale,
         ))
     });
     c.vox.insert((file, id, mirrored), m.clone());
