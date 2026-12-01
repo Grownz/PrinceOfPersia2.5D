@@ -1115,7 +1115,9 @@ impl World {
 
     /// do_knock (0000:95D8): shake every loose floor of a row
     fn do_knock(&mut self, room: u8, row: i32) {
-        if !(0..ROWS as i32).contains(&row) {
+        // the ceiling of the top row is the bottom row of the room above (the original's get_tile follows the link)
+        let (room, row) = if row < 0 && (1..=24).contains(&room) { (self.level.links[room as usize - 1][2], ROWS as i32 - 1) } else { (room, row) };
+        if !(0..ROWS as i32).contains(&row) || !(1..=24).contains(&room) {
             return;
         }
         for col in 0..COLS as u8 {
@@ -1345,5 +1347,22 @@ mod tests {
         w.step(Keys::default());
         assert_eq!(w.alpha(), 0.2);
         assert_eq!(STEP_HZ, 60.0);
+    }
+
+    #[test]
+    fn knock_above_the_top_row_shakes_the_room_above() {
+        if crate::no_game_data() { return; }
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Original_data/");
+        let exe = Exe::open(format!("{dir}PRINCE.EXE")).unwrap();
+        let frames = exe.kid_frames();
+        let data = Arc::new(Data { exe, frames, sizes: vec![(0, 0); 220], gframes: vec![], gsizes: vec![] });
+        let lv = crate::dat::Dat::open(format!("{dir}LEVELS.DAT")).unwrap();
+        let level = Level::parse(lv.get(2002).unwrap()).unwrap();
+        let mut w = World::new(data, level, 2);
+        let (room, above) = (1..=24u8).find_map(|r| Some((r, w.level.links[r as usize - 1][2])).filter(|x| x.1 != 0)).unwrap();
+        w.set_tile(above, 25, Tile::LooseFloor);
+        w.set_mod(above, 25, 0);
+        w.do_knock(room, -1);
+        assert_eq!(w.modifier(above, 25), 0x80);
     }
 }
