@@ -1059,8 +1059,8 @@ fn tile(b: &mut B, x: f32, y: f32, t: TileRef, lift: f32, idx: u8) {
             } else {
                 floor(b, &fl);
             }
-            // the original draws a torch's holder and flame 32 px right of its cell (its right piece, docs/level_render_check.md:
-            // holder 346 at x + 32 px of the torch's cell, 6 of 6 torches in two rooms), half a column right of our tile
+            // the original draws a torch's holder and flame at x + 32 px of its cell in screen pixels (docs/level_render_check.md:
+            // holder 346, 6 of 6 torches in two rooms); tile cell c starts at screen px 32c + 16, so that is 16 px (half a column) right of our tile
             let x = x + TORCH_DX;
             let top = Vec3::new(x + 0.5, y + TILE_H * 0.65, -0.8);
             let (c, s) = crate::fx::ember_rect(top.x, top.y);
@@ -1120,7 +1120,7 @@ const JAW_DIAG_Z: f32 = 0.25;
 const TORCH_Z: f32 = -0.77;
 /// The same in the chamber: on the far arcade plane.
 const CHAMBER_TORCH_Z: f32 = ARCADE_Z + 0.1;
-const FLAME_AXIS: f32 = 7.5;
+pub(crate) const FLAME_AXIS: f32 = 7.5;
 const FLAME_SINK: f32 = 1.0;
 const DEBRIS_LAYER: f32 = 1.0 / 32.0;
 /// Exit door depths, z of each piece's back (docs/tiles.md 8.1). During the climb (frames 217..=228) the prince stands at

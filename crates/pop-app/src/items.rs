@@ -915,4 +915,43 @@ mod centroid_tests {
         assert_eq!(centroid(4, 3, &px), [2.0, 1.5]);
         assert_eq!(centroid(4, 3, &[0; 12]), [2.0, 1.5], "no pixel: the middle");
     }
+
+    /// Torch flame stem column (PRINCE 151..159) against the holder rod axis (346), DOS and Mac, in DOS px (skips without data).
+    #[test]
+    fn flame_stem_axis_matches_holder_rod() {
+        use super::{column_sprite, holder_rod};
+        use pop_core::{dat::Dat, image};
+        let mut sets: Vec<(&str, std::collections::BTreeMap<String, Vec<u8>>)> = vec![];
+        let dir = format!("{}/../../Original_data", env!("CARGO_MANIFEST_DIR"));
+        let dos: std::collections::BTreeMap<_, _> = ["PRINCE.DAT", "VDUNGEON.DAT", "VPALACE.DAT"].into_iter().filter_map(|f| Some((f.to_string(), std::fs::read(format!("{dir}/{f}")).ok()?))).collect();
+        if dos.len() == 3 {
+            sets.push(("DOS", dos));
+        }
+        if let Some(img) = std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))) {
+            sets.push(("Mac", pop_core::mac::Mac::open(img).unwrap().files()));
+        }
+        for (name, files) in sets {
+            let dat = |f: &str| Dat::from_bytes(files[f].clone()).unwrap();
+            let prince = dat("PRINCE.DAT");
+            for id in 151..=159 {
+                let im = image::decode_native(prince.get(id).unwrap()).unwrap();
+                let k = im.scale as f32;
+                // the stem: centre of the bottom row, which room.rs hangs on the holder axis via FLAME_AXIS
+                let r = &im.pixels[(im.height - 1) * im.width..];
+                let (a, b) = (r.iter().position(|&p| p != 0).unwrap(), r.iter().rposition(|&p| p != 0).unwrap());
+                let stem = (a + b + 1) as f32 / 2.0 / k;
+                assert!((stem - crate::room::FLAME_AXIS).abs() <= 0.5, "{name} flame {id}: stem {stem}");
+            }
+            for f in ["VDUNGEON.DAT", "VPALACE.DAT"] {
+                let Some(r) = dat(f).get(346).and_then(image::decode) else { continue };
+                let (_, _, axis, _) = column_sprite(&holder_rod(&r));
+                // the first cup row from the top (the flame sinks into it): its centre is the rod axis
+                let rod = holder_rod(&r);
+                let row = rod.pixels.chunks(rod.width).find(|r| r.iter().any(|&p| p != 0)).unwrap();
+                let cup = (row.iter().position(|&p| p != 0).unwrap() + row.iter().rposition(|&p| p != 0).unwrap() + 1) as f32 / 2.0;
+                assert!((cup - axis).abs() <= 1.0, "{name} {f}: cup centre {cup}, rod axis {axis}");
+                println!("{name} {f} holder 346: {}x{} axis {axis}, cup centre {cup}", r.width, r.height);
+            }
+        }
+    }
 }

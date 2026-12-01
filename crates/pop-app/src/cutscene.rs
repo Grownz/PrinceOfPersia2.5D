@@ -571,8 +571,8 @@ fn chamber_parts(cmds: &mut Commands, g: &Game, p: &Palette, cut: &Cut, meshes: 
         if !mac && !room::chamber_holder(cmds, p, o + Vec3::new(cx, cy, 0.0), k) {
             room::chamber_box(cmds, p, "dark", o + Vec3::new(cx - 0.08, cy - 0.25, room::ARCADE_Z - 0.1), o + Vec3::new(cx + 0.08, cy + 0.02, room::ARCADE_Z + 0.05));
         }
-        // the voxel flame's lower left corner (as `render` places it); the light stands 0.17 (a level's offset) in front of the
-        // flame's plane, scaled like the flame; sprite flames: about the middle of the sprite
+        // the voxel flame's lower left corner (as `render` places it); the light stands 0.17 in front of the
+        // flame's plane (the chamber's own choice: a level's torch light is 0.57 in front of its flame), scaled like the flame; sprite flames: about the middle of the sprite
         let (lo, rest) = match flames {
             Some((_, _, rel)) => {
                 let lo = o.truncate() + Vec2::new(cx + rel.x * k, cy + rel.y * k);
