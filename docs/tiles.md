@@ -416,6 +416,34 @@ animate_leveldoor `8BE5`:
   `jmp` to a frame-0 loop (F1 runs once). The frame loop returns in that frame if no sound plays, else keeps running full
   frames (invisible kid) until the sounds end. Port: identical (test `exit_stairs_timeline`); pop-core ends on tick 23, the
   app holds the exit while the music plays.
+- **Port deviation (user request, tester feedback): the climb starts only in the doorway.** The original takes Up anywhere on
+  the door tile or its two neighbours (about 3 tiles). The port also needs the centre of the drawn figure (`Kid::centre_px`:
+  `screen_x` plus half the image width) inside the doorway **as drawn**, `World::exit_door_area` (px from the ExitLeft tile's
+  cell, 32 col, in the original's screen px; both ends inclusive). It comes from the frame images the renderer draws
+  (`kid::exit_door_area`, row 20): the frame 237 is drawn at cell + 32 and 239 at cell + 64 (the app's `EXIT_DX`), the
+  doorway runs from the first transparent column right of 237's left post to the column before 239's right post. The app
+  sets it from its tile set every step; the sim's default `kid::EXIT_DOOR_AREA` is the DOS dungeon's:
+
+  | set | left post up to | right post from | doorway (climb starts) |
+  |---|---|---|---|
+  | DOS dungeon | + 41 | + 81 | **+ 42 ..= + 80** |
+  | DOS palace | + 38 | + 88 | **+ 39 ..= + 87** |
+  | Mac dungeon | + 48 | + 77 | **+ 49 ..= + 76** |
+  | Mac palace | + 44 | + 79 | **+ 45 ..= + 78** |
+
+  A kid standing facing left on the tile right of the door tile (ExitRight) is inside (centre + 49); facing right there his
+  centre is + 81 (DOS dungeon: on the right post, so he must step left); on the door tile itself he is outside. Outside the
+  doorway Up does what it does without a door (standing_jump with forward held, else check_jump_up). The climb itself still
+  starts where the original puts it (x = X0 + 14 col + 15 in frame 217: image + 35 .. + 46, centre + 41), so its first
+  frames stand over the left post's inner edge (Mac: over the wider post), in front of it. Tests
+  `exit_climb_only_inside_the_doorway` (all four doorways; x steps are 16/7 px, the nearest positions 1..3 px outside each
+  side jump) and `mac::tests::exit_doorway_of_the_mac_frames`.
+- Port drawing of the climb (frames 217..=228, user request): the left post (237) is behind the prince, the right post
+  (239) and both lintels (238 / 240) in front of him; the dark doorway, stairs and door panel (Mac: the one-piece door 233)
+  behind. Depths in room.rs `EXIT_*_Z` (figure at kid.rs `STAIRS_Z`), the same for sprite and voxel figures, flat and voxel
+  objects; the voxel frames and lintels are separate models for it. Outside the climb the figures stand in front of the
+  whole door as before. The last frames 225..=228 are drawn again (they were hidden while the right post could not cover
+  them): the figure goes up behind the right post and the lintel band.
 - Level end: seq 70 (go_up_leveldoor) ends with op F1 (next level, mechanics.md section 0). leveldoor_open is also set to 2 at `836C`
   (INFERRED: Jaffar killed; then jaffar exit triggers room 24 via trigger_button) and used as a counter on level 8 room 16 (timers `4FF8`).
 

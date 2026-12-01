@@ -13,6 +13,35 @@ pub const Y_LAND: [i32; 5] = [-8, 55, 118, 181, 244];
 pub const X0: i32 = 58;
 pub const COL_W: i32 = 14;
 
+/// The exit door's doorway (docs/tiles.md 8.1): first and last open px between the drawn posts, screen px from the left edge
+/// of the ExitLeft tile's cell (32 col; the frame 237 is drawn at cell + 32, 239 at cell + 64). This default is the DOS
+/// dungeon's (left post up to + 41, right post from + 81); the app sets `World::exit_door_area` from the tile set it draws
+/// (DOS palace 39..=87, Mac dungeon 49..=76, Mac palace 45..=78). User-requested deviation from the original (which takes
+/// Up anywhere on the door tile or its two neighbours): the climb starts only while the drawn figure's centre (`centre_px`)
+/// is in the doorway.
+pub const EXIT_DOOR_AREA: (i32, i32) = (42, 80);
+
+/// The doorway between the drawn exit posts (`EXIT_DOOR_AREA`) from the frame images in row 20: from the first transparent
+/// column right of the left post in 237 (drawn at cell + 32) to the column before the right post in 239 (drawn at cell + 64).
+pub fn exit_door_area(left: &crate::image::Image, right: &crate::image::Image) -> (i32, i32) {
+    fn row(im: &crate::image::Image) -> &[u8] {
+        &im.pixels[20.min(im.height.saturating_sub(1)) * im.width..][..im.width]
+    }
+    let l = row(left);
+    let post = l.iter().position(|&p| p != 0).unwrap_or(0);
+    let open = (post + 1..l.len()).find(|&x| l[x] == 0).unwrap_or(0);
+    let r = row(right).iter().position(|&p| p != 0).unwrap_or(right.width);
+    (32 + open as i32, 64 + r as i32 - 1)
+}
+
+/// docs/mechanics.md 7.3: screen x (320 px wide) of the image's left edge (facing left) or exclusive right edge (facing right).
+pub fn screen_x(x: u8, dx: i8, flags: u8, facing_left: bool) -> i32 {
+    let dir_byte: u8 = if facing_left { 0xFF } else { 0 };
+    let dxs = if facing_left { -(dx as i32) } else { dx as i32 };
+    let parity = (((flags ^ dir_byte) & 0x80) == 0) as i32;
+    (2 * (x as i32 + dxs) - 116 + parity) * 320 / 280
+}
+
 /// Raw key state for one tick.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Keys {
@@ -374,6 +403,13 @@ impl Kid {
     pub fn foot_x(&self, env: &Env) -> i32 {
         let f = self.frame_rec(env);
         self.x as i32 + self.dir() * (f.dx as i32 - (f.flags & 0x1f) as i32)
+    }
+
+    /// Screen x (px, column c's cell at 32 c) of the centre of the drawn image (as the app draws it, `screen_x` plus half the width).
+    pub fn centre_px(&self, env: &Env) -> i32 {
+        let f = self.frame_rec(env);
+        let half = env.size_of(&f).1 as i32 / 2;
+        screen_x(self.x, f.dx, f.flags, self.facing_left) + if self.facing_left { half } else { -half }
     }
 
     /// determine_col: get_tile_div_mod_m7(foot x)
@@ -840,9 +876,11 @@ impl Kid {
     }
 
     fn up_pressed(&mut self, env: &Env, c: &mut Ctrl) {
-        // 0000:62EE: an open exit door at, behind or in front of the kid (not in the start room) -> go_up_leveldoor (0000:63E0)
-        let (col, d) = (self.col(env), self.dir());
-        let door = [col, col - d, col + d].into_iter().map(|cc| norm(env.level, self.room as i32, cc, self.row)).find(|&(r, cc, rw)| tile_n(env.level, r, cc, rw) == Tile::ExitLeft);
+        // 0000:62EE: an open exit door at, behind or in front of the kid (not in the start room) -> go_up_leveldoor (0000:63E0).
+        // User-requested change: only with the figure's centre inside the drawn doorway (sh.exit_door_area), so the door tiles
+        // that can hold it (col - 2 ..= col + 1, unwrapped room coordinates) instead of the original's col, col - dir, col + dir.
+        let (col, mid, (lo, hi)) = (self.col(env), self.centre_px(env), self.sh.exit_door_area);
+        let door = (col - 2..=col + 1).filter(|cc| (lo..=hi).contains(&(mid - 32 * cc))).map(|cc| norm(env.level, self.room as i32, cc, self.row)).find(|&(r, cc, rw)| tile_n(env.level, r, cc, rw) == Tile::ExitLeft);
         if let Some((_, dcol, _)) = door.filter(|_| env.level.start_room != self.room && self.sh.leveldoor_open) {
             self.x = (X0 + COL_W * dcol + 10) as u8; // x_bump[tile_col + 5] + 10
             self.facing_left = true;

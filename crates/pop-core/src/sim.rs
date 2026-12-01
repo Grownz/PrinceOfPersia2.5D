@@ -216,6 +216,8 @@ pub struct World {
     pub impacts: Vec<Impact>,
     /// 0 = exit door closed, 1 = open (set when the door finished opening)
     pub leveldoor_open: u8,
+    /// first and last open px of the exit doorway as drawn, from the ExitLeft cell (kid::EXIT_DOOR_AREA); set by the renderer
+    pub exit_door_area: (i32, i32),
     /// bumped whenever tiles, trobs or mobs changed; renderers use it to know when to rebuild
     pub version: u32,
     dirty: bool,
@@ -292,6 +294,7 @@ impl World {
             hits: vec![],
             impacts: vec![],
             leveldoor_open: 0,
+            exit_door_area: crate::kid::EXIT_DOOR_AREA,
             version: 0,
             dirty: true,
             drawn_room: 0,
@@ -417,6 +420,7 @@ impl World {
         self.play_kid_counter();
         self.kid.opp = self.guard.as_ref().map_or_else(Default::default, crate::kid::Opp::of);
         self.shared.leveldoor_open = self.leveldoor_open != 0;
+        self.shared.exit_door_area = self.exit_door_area;
         self.shared.sound_busy = self.hold_death_counter;
         self.kid.sh = self.shared;
         let input = if self.demo { Input::Moves(self.demo_control()) } else { Input::Keys(keys) };

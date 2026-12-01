@@ -252,3 +252,16 @@ fn tile_images_match_the_dos_kind() {
     }
 }
 
+/// The Mac's exit doorway between its drawn posts (kid::exit_door_area, px from the ExitLeft cell): its posts are wider than
+/// the DOS ones (dungeon left post to + 48, right post from + 77; palace to + 44, from + 79).
+#[test]
+fn exit_doorway_of_the_mac_frames() {
+    let Some(m) = open_or_skip() else { return };
+    let f = m.files();
+    let area = |n: &str| {
+        let d = Dat::from_bytes(f[n].clone()).unwrap();
+        let im = |id| crate::image::decode(d.get(id).unwrap()).unwrap();
+        crate::kid::exit_door_area(&im(237), &im(239))
+    };
+    assert_eq!((area("VDUNGEON.DAT"), area("VPALACE.DAT")), ((49, 76), (45, 78)));
+}

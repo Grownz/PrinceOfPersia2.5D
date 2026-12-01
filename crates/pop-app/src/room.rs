@@ -53,6 +53,11 @@ impl Palette {
         self.tiles[1].iter().flat_map(|t| t.floor_mats().cloned()).collect()
     }
 
+    /// The exit doorway as drawn by the tile set (`World::exit_door_area`; None: procedural tiles keep the default).
+    pub fn exit_door_area(&self, palace: bool) -> Option<(i32, i32)> {
+        self.tiles[palace as usize].as_ref()?.exit_gap.map(|g| (g.0 as i32 + 32, g.1 as i32 + 31))
+    }
+
     /// The steel material of the voxel objects (None: procedural tiles).
     pub fn steel(&self) -> Option<&Handle<StandardMaterial>> {
         self.items.as_ref().map(|i| &i.steel)
@@ -976,38 +981,41 @@ fn tile(b: &mut B, x: f32, y: f32, t: TileRef, lift: f32, idx: u8) {
                 // the frame image (without its floor rows) in front of the dark doorway, the lintel image above it
                 Some(f) => {
                     let (w, h) = (px_w(f.w), px_h(f.h));
-                    // layers inside the doorway, back to front: dark box, stairs, door panel, frame
-                    b.put(&dark, Vec3::new(x, y, BACK_WALL.1), Vec3::new(x + w, y + h, -0.33));      // back to the wall: no gap for light
+                    // layers inside the doorway, back to front: dark box, stairs, door panel, left post, (climbing prince),
+                    // right post and lintels (EXIT_FRONT_Z ..)
+                    b.put(&dark, Vec3::new(x, y, BACK_WALL.1), Vec3::new(x + w, y + h, EXIT_DARK_Z)); // back to the wall: no gap for light
                     if let (Some(gap), true) = (b.tiles.and_then(|s| s.exit_gap), t.kind == ExitLeft) {
                         let mid = x + px_w((gap.0 + gap.1) / 2.0);
                         if let Some(s) = piece(Role::Stairs).filter(|_| !b.start_room) {
-                            b.sprite(&s, Vec3::new(mid - px_w(s.w) / 2.0, y, -0.325));
+                            b.sprite(&s, Vec3::new(mid - px_w(s.w) / 2.0, y, EXIT_STAIRS_Z));
                         }
                         if let (Some(sl), None, Some(cut)) = (piece(Role::DoorSlice), piece(Role::DoorBottom), b.p.door_cut[b.palace as usize].get(t.modifier.min(43) as usize)) {
                             // Mac: the whole door, its bottom edge `modifier` px above the floor, cut off under the lintel's band
                             let by = t.modifier.min(43) as f32;
                             let vis = (b.tiles.map_or(crate::tiles::EXIT_FRAME_H, |s| s.exit_top) as f32 - by).min(sl.h);
-                            let lo = Vec3::new(mid - px_w(sl.w) / 2.0, y + px_h(by), -0.315);
+                            let lo = Vec3::new(mid - px_w(sl.w) / 2.0, y + px_h(by), EXIT_PANEL_Z);
                             b.put_mesh(cut.clone(), &sl.mat, lo, lo + Vec3::new(px_w(sl.w), px_h(vis), 0.004));
                         }
                         if let (Some(sl), Some(bot)) = (piece(Role::DoorSlice), piece(Role::DoorBottom)) {
                             // modifier 0 closed .. 43 open: the panel's bottom edge is that many px above the floor
                             let (x0, mut by) = (mid - px_w(sl.w) / 2.0, t.modifier.min(43) as f32);
-                            b.sprite(&bot, Vec3::new(x0, y + px_h(by), -0.315));
+                            b.sprite(&bot, Vec3::new(x0, y + px_h(by), EXIT_PANEL_Z));
                             by += bot.h;
                             while by < crate::tiles::EXIT_FRAME_H as f32 {
-                                b.sprite(&sl, Vec3::new(x0, y + px_h(by), -0.315));
+                                b.sprite(&sl, Vec3::new(x0, y + px_h(by), EXIT_PANEL_Z));
                                 by += sl.h;
                             }
                         }
                     }
-                    b.put(&f.mat, Vec3::new(x, y, -0.3), Vec3::new(x + w, y + h, -0.28));
+                    let fz = if t.kind == ExitLeft { EXIT_LEFT_Z } else { EXIT_FRONT_Z };
+                    b.put(&f.mat, Vec3::new(x, y, fz), Vec3::new(x + w, y + h, fz + 0.02));
                     let lintel = b.tiles.and_then(|s| s.img(if t.kind == ExitLeft { 238 } else { 240 })).cloned();
                     if let Some(l) = lintel {
-                        b.put(&l.mat, Vec3::new(x, y + h, -0.3), Vec3::new(x + px_w(l.w), y + h + px_h(l.h), -0.28));
+                        b.put(&l.mat, Vec3::new(x, y + h, EXIT_FRONT_Z), Vec3::new(x + px_w(l.w), y + h + px_h(l.h), EXIT_FRONT_Z + 0.02));
                     }
                 }
-                None => b.put(&dark, Vec3::new(x + 0.1, y, -0.5), Vec3::new(x + 0.9, y + TILE_H * 0.85, -0.3)),
+                // (behind the climbing prince, kid::STAIRS_Z)
+                None => b.put(&dark, Vec3::new(x + 0.1, y, BACK_WALL.1), Vec3::new(x + 0.9, y + TILE_H * 0.85, EXIT_LEFT_Z)),
             }
         }
         // voxel objects: the blade and the upper teeth as thin plates standing diagonally through the depth (the 2D blade
@@ -1115,7 +1123,17 @@ const CHAMBER_TORCH_Z: f32 = ARCADE_Z + 0.1;
 const FLAME_AXIS: f32 = 7.5;
 const FLAME_SINK: f32 = 1.0;
 const DEBRIS_LAYER: f32 = 1.0 / 32.0;
-const EXIT_Z: [f32; 4] = [-0.33, -0.4, -0.5, -0.58];
+/// Exit door depths, z of each piece's back (docs/tiles.md 8.1). During the climb (frames 217..=228) the prince stands at
+/// `kid::STAIRS_Z` -0.46 (sprite quad there, voxel figure about -0.54 .. -0.32): the dark doorway, stairs, panel and the left
+/// post (237) behind him, the right post (239) and both lintels in front. Voxel pieces are up to 0.17 (frames, lintels) or
+/// 0.08 (panel, stairs) deep, flat ones are sprites or 0.02 boxes. Figures walking past (z >= 0.17) are in front of all of it.
+const EXIT_FRONT_Z: f32 = -0.31; // right post, lintels (voxel front -0.14)
+const EXIT_LEFT_Z: f32 = -0.72; // left post (voxel front -0.55)
+const EXIT_PANEL_Z: f32 = -0.8; // door panel, the Mac's one-piece door (voxel front -0.72)
+const EXIT_STAIRS_Z: f32 = -0.865; // stairs (voxel front -0.80)
+/// Front of the dark doorway box (its back is the wall): in front of the back-wall pieces (`tiles::back_decor`, z -0.88),
+/// which must not show through the doorway.
+const EXIT_DARK_Z: f32 = -0.87;
 
 /// Back-wall depth of the balcony windows and lattice arches (the back wall's front face is at -0.9).
 const BACK_Z: f32 = -0.88;
@@ -1188,19 +1206,23 @@ fn gate_voxel(b: &mut B, x: f32, y: f32, modifier: u8) -> bool {
 fn exit_voxel(b: &mut B, x: f32, y: f32, t: TileRef, f: &Tex) {
     let (items, o) = b.objects().unwrap();
     let (w, h) = (px_w(f.w), px_h(f.h));
-    b.put(&b.p.dark, Vec3::new(x, y, BACK_WALL.1),Vec3::new(x + w, y + h, EXIT_Z[3]));
+    b.put(&b.p.dark, Vec3::new(x, y, BACK_WALL.1),Vec3::new(x + w, y + h, EXIT_DARK_Z));
     if let (Some(gap), Tile::ExitLeft) = (b.tiles.and_then(|s| s.exit_gap), t.kind) {
         let mid = x + px_w((gap.0 + gap.1) / 2.0);
         if let Some(s) = o.stairs.as_ref().filter(|_| !b.start_room) {
-            b.object(s, &items.mat, Vec3::new(mid - px_w(s.w as f32) / 2.0, y, EXIT_Z[2]), 1.0);
+            b.object(s, &items.mat, Vec3::new(mid - px_w(s.w as f32) / 2.0, y, EXIT_STAIRS_Z), 1.0);
         }
         // (Mac: one model per modifier)
         if let Some(p) = o.panels.get(if o.panels.len() == crate::items::MAC_PANELS as usize { t.modifier.min(43) as usize } else { crate::items::panel_slices(t.modifier) }) {
-            b.object(p, &items.steel, Vec3::new(mid - px_w(p.w as f32) / 2.0, y + px_h(t.modifier.min(43) as f32), EXIT_Z[1]), 1.0);
+            b.object(p, &items.steel, Vec3::new(mid - px_w(p.w as f32) / 2.0, y + px_h(t.modifier.min(43) as f32), EXIT_PANEL_Z), 1.0);
         }
     }
-    if let Some(m) = &o.exit[(t.kind == Tile::ExitRight) as usize] {
-        b.object(m, &items.mat, Vec3::new(x, y, EXIT_Z[0]), 1.0);
+    let i = (t.kind == Tile::ExitRight) as usize;
+    if let Some(m) = &o.exit[i] {
+        b.object(m, &items.mat, Vec3::new(x, y, if i == 0 { EXIT_LEFT_Z } else { EXIT_FRONT_Z }), 1.0);
+    }
+    if let Some(l) = &o.lintel[i] {
+        b.object(l, &items.mat, Vec3::new(x, y + px_h(crate::tiles::EXIT_FRAME_H as f32), EXIT_FRONT_Z), 1.0);
     }
 }
 
@@ -1305,6 +1327,15 @@ pub fn rebuild_on_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The climbing prince (voxel: 0.08 behind, 0.14 in front of kid::STAIRS_Z) clears the exit's back pieces (voxel depth up
+    /// to 0.08 + relief, frames 0.17) and stays behind the right post and lintels; walking figures (VOXEL_Z 0.25) are in front.
+    #[test]
+    fn exit_depths_put_the_climber_between_the_posts() {
+        let z = crate::kid::STAIRS_Z;
+        assert!(-0.88 < EXIT_DARK_Z && EXIT_DARK_Z < EXIT_STAIRS_Z && EXIT_STAIRS_Z + 2.0 / 32.0 < EXIT_PANEL_Z && EXIT_PANEL_Z + 2.5 / 32.0 < EXIT_LEFT_Z);
+        assert!(EXIT_LEFT_Z + 5.5 / 32.0 < z - 0.08 && z + 0.14 < EXIT_FRONT_Z && EXIT_FRONT_Z + 5.5 / 32.0 < 0.25 - 0.08);
+    }
 
     #[test]
     fn plate_lift_is_one_pixel_and_zero_when_pressed() {

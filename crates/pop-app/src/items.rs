@@ -47,12 +47,14 @@ pub struct Items {
 }
 
 /// The voxel objects of one tile set (docs/texture_inventory.md 15). Spike frames (back-only part, right and fore pieces),
-/// chomper blades and upper teeth and the torch holder by image id; exit frames [left, right] with their lintels, door
-/// panels by slice count (`panel_slices`), the stairs and the debris heap. Anything missing: that piece stays flat.
+/// chomper blades and upper teeth and the torch holder by image id; exit frames [left, right] and their lintels apart (the
+/// climbing prince goes between the left post and the lintels, room.rs `EXIT_Z`), door panels by slice count
+/// (`panel_slices`), the stairs and the debris heap. Anything missing: that piece stays flat.
 #[derive(Default)]
 pub struct Objects {
     pub ids: HashMap<u16, Model>,
     pub exit: [Option<Model>; 2],
+    pub lintel: [Option<Model>; 2],
     pub panels: Vec<Model>,
     pub stairs: Option<Model>,
     pub debris: Option<Model>,
@@ -249,12 +251,13 @@ fn load_objects(dat: &Dat, pal: &[[u8; 3]], meshes: &mut Assets<Mesh>) -> (Objec
         o.ids.insert(346, add(VoxelModel::revolve(im.width, h, &px, axis)));
         o.holder_axis = axis;
     }
-    // exit frames with their lintels on top: thick reliefs, the brighter ornament standing out
+    // exit frames (without their floor rows) and the lintels on top of them: thick reliefs, the brighter ornament standing out
     let relief = |n: f32| move |p: u8| (crate::voxel::luma(rgb(p)) * n) as usize;
     for (i, (frame, lintel)) in [(237, 238), (239, 240)].into_iter().enumerate() {
         if let (Some(f), Some(l)) = (img(frame), img(lintel)) {
-            let (w, h, px) = stack(&[(&l, l.height), (&f, EXIT_FRAME_H)]);
+            let (w, h, px) = stack(&[(&f, EXIT_FRAME_H)]);
             o.exit[i] = Some(add(VoxelModel::plate(w, h, &px, 3.0, relief(2.5))));
+            o.lintel[i] = Some(add(VoxelModel::plate(l.width, l.height, &l.pixels, 3.0, relief(2.5))));
         }
     }
     if let (Some(s), Some(b)) = (img(233), img(234)) {
@@ -562,7 +565,7 @@ impl Items {
             vec![]
         };
         if objects.iter().any(|o| !o.ids.is_empty()) {
-            let n: usize = objects.iter().map(|o| o.ids.len() + o.exit.iter().flatten().count() + o.panels.len() + o.stairs.is_some() as usize + o.debris.is_some() as usize).sum();
+            let n: usize = objects.iter().map(|o| o.ids.len() + o.exit.iter().chain(&o.lintel).flatten().count() + o.panels.len() + o.stairs.is_some() as usize + o.debris.is_some() as usize).sum();
             info!("items: {} voxel objects and {} flame frames built in {:.1} ms, {faces} faces", n, flames.len(), t0.elapsed().as_secs_f32() * 1000.0);
             if flames.len() != 9 {
                 info!("items: torch flames (PRINCE.DAT 151..159) not found, flame box used");

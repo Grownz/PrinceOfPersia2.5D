@@ -413,14 +413,15 @@ fn restart_and_next_level_progress_3_4() {
 #[test]
 fn level_exits_4_1() {
     if crate::no_game_data() { return; }
-    // the open exit door: up -> seq 70 (go up the stairs), its op F1 ends the level
-    let mut w = world(5, &[(5, 1, 16)], &[]);
+    // the open exit door: up -> seq 70 (go up the stairs), its op F1 ends the level; the kid stands on the tile right of the
+    // door tile, in its doorway (EXIT_DOOR_AREA)
+    let mut w = world(5, &[(4, 1, 16)], &[]);
     w.level.start_room = 2;
     w.leveldoor_open = 1;
     tick(&mut w, NONE, 6);
     tick(&mut w, Keys { up: true, ..NONE }, 1);
-    // x = x_bump[col + 5] + 10 = 138, then seq 70's first dx -5 (facing left) in the same tick
-    assert_eq!((w.kid.seq, w.kid.x, w.kid.facing_left), (70, 58 + 14 * 5 + 10 + 5, true));
+    // x = x_bump[col + 5] + 10 = 124, then seq 70's first dx -5 (facing left) in the same tick
+    assert_eq!((w.kid.seq, w.kid.x, w.kid.facing_left), (70, 58 + 14 * 4 + 10 + 5, true));
     for _ in 0..40 {
         if w.exit.is_some() {
             break;
@@ -431,7 +432,9 @@ fn level_exits_4_1() {
     // seq 70's op F2 4: end-level music 41 (level 2); on level 4 the shadow music 32 instead, on 13/15 none
     assert!(w.sounds.contains(&41) && !w.sounds.contains(&32));
     for (lvl, want) in [(4, Some(32)), (13, None), (15, None)] {
-        let mut w = World::new(data(), synth(1, 1..3, 5, 1, &[(5, 1, 16)], &[]), lvl);
+        // level 13 turns the starting kid to the right (drawn 36 px further right): its doorway is one tile on
+        let door = if lvl == 13 { 5 } else { 4 };
+        let mut w = World::new(data(), synth(1, 1..3, 5, 1, &[(door, 1, 16)], &[]), lvl);
         w.level.start_room = 2;
         w.leveldoor_open = 1;
         tick(&mut w, NONE, 6);
@@ -442,7 +445,7 @@ fn level_exits_4_1() {
         assert_eq!(music, want.into_iter().collect::<Vec<_>>(), "level {lvl}");
     }
     // closed door: no stairs
-    let mut w = world(5, &[(5, 1, 16)], &[]);
+    let mut w = world(5, &[(4, 1, 16)], &[]);
     w.level.start_room = 2;
     tick(&mut w, NONE, 6);
     tick(&mut w, Keys { up: true, ..NONE }, 1);
@@ -471,7 +474,7 @@ fn exit_stairs_timeline() {
     // seq 70 (ds:20F1): frames 217..228 up the stairs on ticks 1..12, then frame 0 (image 255: the kid is gone) with a
     // footstep every 3rd tick, op F1 (next_level++) on tick 23. play_level_2 (0000:4DA2) returns in that frame when no
     // sound plays (pop-core: sounds count as finished; the app holds the exit while the music 41 from tick 8 plays).
-    let mut w = world(5, &[(5, 1, 16)], &[]);
+    let mut w = world(5, &[(4, 1, 16)], &[]);
     w.level.start_room = 2;
     w.leveldoor_open = 1;
     tick(&mut w, NONE, 6);
@@ -488,6 +491,41 @@ fn exit_stairs_timeline() {
     assert_eq!(frames, want);
     assert_eq!(w.data.frames[0].image, 255);
     assert_eq!(w.exit, Some(Exit::NextLevel { seamless: false }));
+}
+
+/// User-requested: Up at the open exit door starts the climb only with the standing figure's centre inside the drawn
+/// doorway (`World::exit_door_area`, px from the door tile's cell): for the DOS dungeon and palace openings measured from
+/// their frame images, and the Mac ones (`mac::tests::exit_doorway_of_the_mac_frames`). Just outside (x moves 16/7 px a
+/// step, so the nearest positions on each side are 1..3 px out) Up is the ordinary jump.
+#[test]
+fn exit_climb_only_inside_the_doorway() {
+    if crate::no_game_data() { return; }
+    let area = |f: &str| {
+        let d = Dat::open(format!("{DIR}{f}")).unwrap();
+        let im = |id| crate::image::decode(d.get(id).unwrap()).unwrap();
+        crate::kid::exit_door_area(&im(237), &im(239))
+    };
+    let (dungeon, palace) = (area("VDUNGEON.DAT"), area("VPALACE.DAT"));
+    assert_eq!((dungeon, palace), (crate::kid::EXIT_DOOR_AREA, (39, 87)), "DOS: posts end at + 41 / + 38, start at + 81 / + 88");
+    let cell = 32 * 4;
+    for (lo, hi) in [dungeon, palace, (49, 76), (45, 78)] {
+        let (mut inside, mut near_out) = (0, [99; 2]);
+        for left in [true, false] {
+            for x in 110..=170u8 {
+                let mut w = world(5, &[(4, 1, 16)], &[]);
+                (w.level.start_room, w.leveldoor_open, w.exit_door_area) = (2, 1, (lo, hi));
+                while !(w.kid.frame == 15 && w.kid.action == 0) { tick(&mut w, NONE, 1); }
+                (w.kid.x, w.kid.facing_left) = (x, left);
+                let env = crate::sim::mk_env(&w.data, &w.level, w.guard_type);
+                let at = w.kid.centre_px(&env) - cell;
+                tick(&mut w, Keys { up: true, ..NONE }, 1);
+                assert_eq!(w.kid.seq == 70, (lo..=hi).contains(&at), "area {lo}..={hi}, x {x} facing left {left}: centre at cell + {at}");
+                inside += (w.kid.seq == 70) as usize;
+                if at < lo { near_out[0] = near_out[0].min(lo - at) } else if at > hi { near_out[1] = near_out[1].min(at - hi) }
+            }
+        }
+        assert!(inside > 5 && near_out.iter().all(|&d| d <= 3), "area {lo}..={hi}: {inside} inside, nearest outside {near_out:?} px");
+    }
 }
 
 #[test]
@@ -708,7 +746,7 @@ fn level8_counter_capped_at_255_behaves_like_the_word() {
 }
 
 /// Play-through harness (edge_cases.md 4.1): on every level the kid is teleported next to the way out and the level's exit
-/// hook must fire. Door levels: start on the exit door (a level-door tile outside the start room), door open, Up -> seq 70
+/// hook must fire. Door levels: start in the doorway of an exit door outside the start room, door open, Up -> seq 70
 /// -> op F1. Level 6: falling out of room 1; level 12: room 23 (seamless); level 14: room 5 (the end).
 fn reach_exit(n: usize) -> Result<Exit, String> {
     let lv = Dat::open(format!("{DIR}LEVELS.DAT")).unwrap();
@@ -724,13 +762,17 @@ fn reach_exit(n: usize) -> Result<Exit, String> {
         14 => (5, 0),
         _ => {
             let doors: Vec<(u8, u8)> = (1..=24u8).filter(|&r| r != real_start).flat_map(|r| (0..30u8).map(move |t| (r, t))).filter(|&(r, t)| level.tile_at(r as usize, t as usize).kind == Tile::ExitLeft).collect();
-            *doors.first().ok_or(format!("no exit door outside room {real_start}"))?
+            // the tile right of the door (ExitRight, same room: level_audit), facing left: the kid stands in the doorway
+            // (EXIT_DOOR_AREA; facing right his centre is on the right post's first column)
+            doors.first().map(|&(r, t)| (r, t + 1)).ok_or(format!("no exit door outside room {real_start}"))?
         }
     };
-    (level.start_room, level.start_tile, level.start_dir) = (room, tile, 0);
+    let door_level = !matches!(n, 6 | 12 | 14);
+    // (level 13 turns the starting kid around)
+    (level.start_room, level.start_tile, level.start_dir) = (room, tile, if door_level && n != 13 { 0xFF } else { 0 });
     let mut w = World::from_progress(data(), level, Progress::new_game(n));
     w.level.start_room = real_start; // up_pressed refuses the door of the start room
-    if n != 6 && n != 12 && n != 14 {
+    if door_level {
         // the guard of the door room (levels 4, 10) would fight: this harness tests the exit, not the fight
         w.guard = None;
         w.slots[room as usize - 1].tile = 0xFF;

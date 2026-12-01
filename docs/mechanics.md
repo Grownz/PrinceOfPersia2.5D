@@ -146,6 +146,9 @@ Handlers:
 - `0000:62EE` up_pressed: if the tile at, behind or in front of the kid is 16 (level door left), level start room `[5902]` != drawn room `[40DE]`
   and the door is open `[40DC]`: go_up_leveldoor (`0000:63E0`: x = door x + 10, face left, seq 70). Else control_x == -1 → standing_jump.
   Else check_jump_up (`0000:66A2`, later pass).
+  **Port deviation (user request):** the door also needs the drawn figure's centre inside its drawn doorway,
+  `World::exit_door_area` (DOS dungeon + 42 ..= + 80 px from the ExitLeft cell, other sets in tiles.md 8.1); elsewhere Up does
+  what it does without a door (standing_jump / check_jump_up).
 - `0000:6333` **down_pressed**: control_down = 1.
   - If the tile in front is not floor and distance_to_edge_weight < 3: x = forward(5), re-determine col. No sequence starts: the kid just shuffles to the edge.
   - Else, if the tile behind is not floor and distance >= 8, through_tile = that tile, can_grab (`0000:7C9D`) is true, and (facing right, or the tile is not a gate, or the gate is open (modifier>>2 >= 6)):

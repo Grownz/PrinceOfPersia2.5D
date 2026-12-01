@@ -284,7 +284,11 @@ fn main() {
         .add_systems(OnExit(flow::Screen::Paused), audio::resume)
         .add_systems(
             FixedUpdate,
-            (audio::before_step, |mut g: ResMut<Game>, a: Res<kid::KidAssets>, mut latch: ResMut<kid::Latch>, keys: Res<ButtonInput<KeyCode>>, map: Res<settings::KeyMap>, pads: Query<&Gamepad>, set: Res<settings::Settings>| {
+            (audio::before_step, |mut g: ResMut<Game>, a: Res<kid::KidAssets>, mut latch: ResMut<kid::Latch>, keys: Res<ButtonInput<KeyCode>>, map: Res<settings::KeyMap>, pads: Query<&Gamepad>, set: Res<settings::Settings>, p: Option<Res<room::Palette>>| {
+                // the exit climb starts only in the doorway the tile set draws (docs/tiles.md 8.1)
+                if let Some(area) = p.and_then(|p| p.exit_door_area(kid::palace(g.level))) {
+                    g.world.exit_door_area = area;
+                }
                 kid::fixed_step(&mut g, &a, &mut latch, kid::pressed(&keys, &map, &pads), set.quick_input);
             }, audio::fixed, puffs::collect)
                 .chain()
@@ -582,9 +586,12 @@ fn debug_set(a: &kid::KidAssets, level: &Level, n: usize) -> sim::World {
     }
     w.leveldoor_open = val("door").and_then(|v| v.parse().ok()).unwrap_or(w.leveldoor_open);
     // exit=1: every exit door stands open and the level counts as started elsewhere, so "up" in front of it climbs the stairs
+    // (a start in the door's room: its closing at the level start, start_level_door, is cancelled)
     if val("exit").as_deref() == Some("1") {
         w.leveldoor_open = 1;
         w.level.start_room = 0;
+        let l = &w.level;
+        w.trobs.retain(|t| l.tile_at(t.room as usize, t.tilepos as usize).kind != pop_core::level::Tile::ExitLeft);
         for (room, idx) in (1..=ROOMS).flat_map(|r| (0..30).map(move |i| (r, i))) {
             if w.level.tile_at(room, idx).kind == pop_core::level::Tile::ExitLeft {
                 w.level.set_modifier(room, idx, 43);
