@@ -5,6 +5,18 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-01
+
+Thanks to [chrisff1989](https://www.reddit.com/user/chrisff1989/) for the detailed [bug report on Reddit](https://www.reddit.com/r/PrinceOfPersia/comments/1y7oe4e/comment/19tdu4mqws8kg/) – thx! Where this release stands on each point:
+
+- [ ] Shift / ledge grab while falling: checked against the original, which grabs only in narrow limits (falling slowly, at most 25 px above the floor); that is unchanged. Shift pressed in the very frame of the fall now counts.
+- [x] Ceiling bump and loose tiles: the loose floors above now visibly rattle, also those in the room above when jumping on a room's top row.
+- [x] Character shading in the cutscenes (Mac): the figures are built from the 2x art, without the thick black outlines.
+- [x] Health indicator: the original images (flasks on the Mac, triangles on DOS) replace the coloured boxes.
+- [x] Extreme bass notes (Mac): every music cue is folded up; the lowest notes no longer rumble.
+- [x] Landing sound and fall scream: the Prince's landing sounds and his scream are played (DOS and Mac).
+- [x] Exit door: the door is centred on its graphics, the stairs start only in the doorway, the left post stands behind and the right post and lintel in front of the Prince.
+
 ### Changed
 - The exit stairs start only when the Prince stands in the doorway (tester feedback, a deliberate change from the original): Up climbs the stairs only while the centre of his figure is between the door's posts as they are drawn (from the left door tile's cell: DOS dungeon 42..=80 px, DOS palace 39..=87, Mac dungeon 49..=76, Mac palace 45..=78; docs/tiles.md 8.1). The original took Up anywhere on the door tile or the tile on either side. Elsewhere Up jumps as it does away from a door.
 - Exit and entrance doors (enhanced 3D): the arch (posts and lintel) now stands only about 11 voxels (0.34 tile) out of the back wall instead of 19 (0.59), and its pieces are 2-3 voxels thick instead of up to 5-6. To keep the Prince going through the doorway between the left post (behind) and the right post and lintel (in front), his voxel figure is squashed in depth to a quarter while he climbs the stairs (kid.rs `STAIRS_Z` -0.69, `STAIRS_SQUASH`; room.rs `EXIT_FRONT_Z` -0.65, `EXIT_LEFT_Z` -0.80).
