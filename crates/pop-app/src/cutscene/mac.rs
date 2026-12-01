@@ -270,6 +270,24 @@ mod tests {
 
     /// On the Mac's own picture (skips without the disk image): every column has a silhouette on every row of its range, the
     /// shafts are as wide as measured, the arcade and wall and floor are where the table puts them.
+    /// The painted brass cups of picture 951 (rim on native row 245) are centred on the flame stem `MAC_TORCH_X + 8` (voxel flame
+    /// axis 7.5 px), within half a DOS px (skips without the disk image).
+    #[test]
+    fn painted_lamp_cups_sit_under_the_flames() {
+        let Some(img) = std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))) else { return eprintln!("skipping: no Mac image") };
+        let files = pop_core::mac::Mac::open(img).unwrap().files();
+        let pv = pop_core::dat::Dat::from_bytes(files["PV.DAT"].clone()).unwrap();
+        let pal = pop_core::image::palette(pv.get(950).unwrap()).unwrap();
+        let im = pop_core::image::decode_native(pv.get(951).unwrap()).unwrap();
+        for x in super::super::MAC_TORCH_X {
+            let want = x + 8.0;
+            let (lo, hi) = (((want - 8.0) * 2.0) as usize, ((want + 8.0) * 2.0) as usize);
+            let bright: Vec<usize> = (lo..hi).filter(|&c| pal[im.pixels[245 * im.width + c] as usize].iter().map(|&v| v as u32).sum::<u32>() > 330).collect();
+            let centre = (bright[0] + bright[bright.len() - 1] + 1) as f32 / 4.0;
+            assert!((centre - want).abs() <= 0.5, "lamp cup centre {centre}, flame stem {want}");
+        }
+    }
+
     #[test]
     fn the_mac_picture_is_cut_into_its_pieces() {
         let Some(img) = std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))) else { return eprintln!("skipping: no Mac image") };
