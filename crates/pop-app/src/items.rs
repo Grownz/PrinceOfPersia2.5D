@@ -256,8 +256,8 @@ fn load_objects(dat: &Dat, pal: &[[u8; 3]], meshes: &mut Assets<Mesh>) -> (Objec
     for (i, (frame, lintel)) in [(237, 238), (239, 240)].into_iter().enumerate() {
         if let (Some(f), Some(l)) = (img(frame), img(lintel)) {
             let (w, h, px) = stack(&[(&f, EXIT_FRAME_H)]);
-            o.exit[i] = Some(add(VoxelModel::plate(w, h, &px, 3.0, relief(2.5))));
-            o.lintel[i] = Some(add(VoxelModel::plate(l.width, l.height, &l.pixels, 3.0, relief(2.5))));
+            o.exit[i] = Some(add(VoxelModel::plate(w, h, &px, 1.0, relief(1.0))));
+            o.lintel[i] = Some(add(VoxelModel::plate(l.width, l.height, &l.pixels, 1.0, relief(1.0))));
         }
     }
     if let (Some(s), Some(b)) = (img(233), img(234)) {

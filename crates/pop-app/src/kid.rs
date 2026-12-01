@@ -624,9 +624,11 @@ fn settle_z(z: &mut f32, frame: u8, action: u8, dt: f32) -> f32 {
 }
 
 /// The exit stairs climb (frames 217..=228, docs/tiles.md 8.1): the prince goes up into the doorway, in front of its left post
-/// and behind its right post and lintels. Voxel figure about 0.08 behind and 0.14 in front of this plane (-0.54 .. -0.32),
-/// flat quad exactly at it: between the left post (front -0.55) and the right post and lintels (back -0.31; room.rs `EXIT_*_Z`).
-pub(crate) const STAIRS_Z: f32 = -0.46;
+/// and behind its right post and lintels. Voxel figure about 0.02 behind and 0.035 in front of this plane (squashed, -0.71 .. -0.655),
+/// flat quad exactly at it: between the left post (front -0.72) and the right post and lintels (back -0.65; room.rs `EXIT_*_Z`).
+pub(crate) const STAIRS_Z: f32 = -0.69;
+/// The climber's voxel depth is squashed to this share on the stairs, so the exit's arch needs only a few voxels of depth.
+pub(crate) const STAIRS_SQUASH: f32 = 0.25;
 
 fn on_stairs(frame: u8) -> bool {
     matches!(frame, 217..=228)
@@ -656,7 +658,7 @@ fn show(a: &mut KidAssets, vx: &mut Voxels, key: (u8, u8, bool, bool, u8), mirro
         mesh.0 = v;
         mat.0 = a.voxel_mat.clone();
         t.translation = Vec3::new(centre.x - size.x.abs() / 2.0, centre.y - size.y / 2.0, vz);
-        t.scale = px;
+        t.scale = if vz == STAIRS_Z { px * Vec3::new(1.0, 1.0, STAIRS_SQUASH) } else { px };
         return;
     }
     if mesh.0 != a.quad {

@@ -7,6 +7,7 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ### Changed
 - The exit stairs start only when the Prince stands in the doorway (tester feedback, a deliberate change from the original): Up climbs the stairs only while the centre of his figure is between the door's posts as they are drawn (from the left door tile's cell: DOS dungeon 42..=80 px, DOS palace 39..=87, Mac dungeon 49..=76, Mac palace 45..=78; docs/tiles.md 8.1). The original took Up anywhere on the door tile or the tile on either side. Elsewhere Up jumps as it does away from a door.
+- Exit and entrance doors (enhanced 3D): the arch (posts and lintel) now stands only about 11 voxels (0.34 tile) out of the back wall instead of 19 (0.59), and its pieces are 2-3 voxels thick instead of up to 5-6. To keep the Prince going through the doorway between the left post (behind) and the right post and lintel (in front), his voxel figure is squashed in depth to a quarter while he climbs the stairs (kid.rs `STAIRS_Z` -0.69, `STAIRS_SQUASH`; room.rs `EXIT_FRONT_Z` -0.65, `EXIT_LEFT_Z` -0.80).
 
 ### Fixed
 - Loose floors in the room above did not shake when the Prince jumped up against the ceiling on the top row of a room (level 1 room 6, for one): the knock of row -1 was dropped instead of following the link to the bottom row of the room above, as the original's get_tile does. PC and Mac data.

@@ -1125,10 +1125,10 @@ const FLAME_SINK: f32 = 1.0;
 const DEBRIS_LAYER: f32 = 1.0 / 32.0;
 /// Exit door depths, z of each piece's back (docs/tiles.md 8.1). During the climb (frames 217..=228) the prince stands at
 /// `kid::STAIRS_Z` -0.46 (sprite quad there, voxel figure about -0.54 .. -0.32): the dark doorway, stairs, panel and the left
-/// post (237) behind him, the right post (239) and both lintels in front. Voxel pieces are up to 0.17 (frames, lintels) or
+/// post (237) behind him, the right post (239) and both lintels in front. Voxel pieces are up to 0.08 (frames, lintels) or
 /// 0.08 (panel, stairs) deep, flat ones are sprites or 0.02 boxes. Figures walking past (z >= 0.17) are in front of all of it.
-const EXIT_FRONT_Z: f32 = -0.31; // right post, lintels (voxel front -0.14)
-const EXIT_LEFT_Z: f32 = -0.72; // left post (voxel front -0.55)
+const EXIT_FRONT_Z: f32 = -0.65; // right post, lintels (voxel front -0.57: 11 voxels off the back wall)
+const EXIT_LEFT_Z: f32 = -0.8; // left post (voxel front -0.72), beside the panel (same depth)
 const EXIT_PANEL_Z: f32 = -0.8; // door panel, the Mac's one-piece door (voxel front -0.72)
 const EXIT_STAIRS_Z: f32 = -0.865; // stairs (voxel front -0.80)
 /// Front of the dark doorway box (its back is the wall): in front of the back-wall pieces (`tiles::back_decor`, z -0.88),
@@ -1328,13 +1328,13 @@ pub fn rebuild_on_change(
 mod tests {
     use super::*;
 
-    /// The climbing prince (voxel: 0.08 behind, 0.14 in front of kid::STAIRS_Z) clears the exit's back pieces (voxel depth up
-    /// to 0.08 + relief, frames 0.17) and stays behind the right post and lintels; walking figures (VOXEL_Z 0.25) are in front.
+    /// The climbing prince (voxel squashed to 0.02 behind, 0.035 in front of kid::STAIRS_Z) clears the exit's back pieces and stays behind the right post and lintels; walking figures (VOXEL_Z 0.25) are in front.
     #[test]
     fn exit_depths_put_the_climber_between_the_posts() {
         let z = crate::kid::STAIRS_Z;
-        assert!(-0.88 < EXIT_DARK_Z && EXIT_DARK_Z < EXIT_STAIRS_Z && EXIT_STAIRS_Z + 2.0 / 32.0 < EXIT_PANEL_Z && EXIT_PANEL_Z + 2.5 / 32.0 < EXIT_LEFT_Z);
-        assert!(EXIT_LEFT_Z + 5.5 / 32.0 < z - 0.08 && z + 0.14 < EXIT_FRONT_Z && EXIT_FRONT_Z + 5.5 / 32.0 < 0.25 - 0.08);
+        assert!(-0.88 < EXIT_DARK_Z && EXIT_DARK_Z < EXIT_STAIRS_Z && EXIT_STAIRS_Z + 2.0 / 32.0 < EXIT_PANEL_Z && EXIT_PANEL_Z <= EXIT_LEFT_Z);
+        let (back, front) = (0.08 * crate::kid::STAIRS_SQUASH, 0.14 * crate::kid::STAIRS_SQUASH);
+        assert!(EXIT_PANEL_Z + 2.5 / 32.0 < z - back && EXIT_LEFT_Z + 2.5 / 32.0 < z - back && z + front < EXIT_FRONT_Z && EXIT_FRONT_Z + 2.5 / 32.0 < 0.25 - 0.08);
     }
 
     #[test]
