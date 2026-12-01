@@ -507,7 +507,7 @@ fn draw_char(
     let guard_img = f.sword >> 6 == 3;
     let kind = if guard_img { gtype.max(0) as u8 } else { 255 };
     let key = (kind, f.image, k.charid == 1 && !guard_img, palace(level_no), k.colour);
-    let Some((m, w, h)) = (f.image != 255 && !stairs_gone(k.frame)).then(|| material_for(a, imgs, mats, key.0, key.1, key.2, key.3, key.4)).flatten() else {
+    let Some((m, w, h)) = (f.image != 255).then(|| material_for(a, imgs, mats, key.0, key.1, key.2, key.3, key.4)).flatten() else {
         *vis = Visibility::Hidden;
         *centre = None;
         return None;
@@ -623,16 +623,10 @@ fn settle_z(z: &mut f32, frame: u8, action: u8, dt: f32) -> f32 {
     ease_z(z, voxel_z(frame, action), dt)
 }
 
-/// The exit stairs climb (frames 217..=228, docs/tiles.md 8.1): the prince walks into the doorway and has to vanish behind it.
-/// The exit door's frame reaches about z -0.17 at its front, its panel and stairs end at -0.35 / -0.42, so the figure goes
-/// between them (voxel figure about 0.08 behind and 0.14 in front of its plane, flat quad exactly at it).
-const STAIRS_Z: f32 = -0.32;
-
-/// The last steps of the climb lead past the doorway's right post; the original hides them behind the door's mask, which the
-/// 3D door has no counterpart for, so the figure is gone from here on.
-fn stairs_gone(frame: u8) -> bool {
-    matches!(frame, 225..=228)
-}
+/// The exit stairs climb (frames 217..=228, docs/tiles.md 8.1): the prince goes up into the doorway, in front of its left post
+/// and behind its right post and lintels. Voxel figure about 0.08 behind and 0.14 in front of this plane (-0.54 .. -0.32),
+/// flat quad exactly at it: between the left post (front -0.55) and the right post and lintels (back -0.31; room.rs `EXIT_*_Z`).
+pub(crate) const STAIRS_Z: f32 = -0.46;
 
 fn on_stairs(frame: u8) -> bool {
     matches!(frame, 217..=228)

@@ -586,9 +586,12 @@ fn debug_set(a: &kid::KidAssets, level: &Level, n: usize) -> sim::World {
     }
     w.leveldoor_open = val("door").and_then(|v| v.parse().ok()).unwrap_or(w.leveldoor_open);
     // exit=1: every exit door stands open and the level counts as started elsewhere, so "up" in front of it climbs the stairs
+    // (a start in the door's room: its closing at the level start, start_level_door, is cancelled)
     if val("exit").as_deref() == Some("1") {
         w.leveldoor_open = 1;
         w.level.start_room = 0;
+        let l = &w.level;
+        w.trobs.retain(|t| l.tile_at(t.room as usize, t.tilepos as usize).kind != pop_core::level::Tile::ExitLeft);
         for (room, idx) in (1..=ROOMS).flat_map(|r| (0..30).map(move |i| (r, i))) {
             if w.level.tile_at(room, idx).kind == pop_core::level::Tile::ExitLeft {
                 w.level.set_modifier(room, idx, 43);

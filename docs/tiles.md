@@ -438,6 +438,12 @@ animate_leveldoor `8BE5`:
   frames stand over the left post's inner edge (Mac: over the wider post), in front of it. Tests
   `exit_climb_only_inside_the_doorway` (all four doorways; x steps are 16/7 px, the nearest positions 1..3 px outside each
   side jump) and `mac::tests::exit_doorway_of_the_mac_frames`.
+- Port drawing of the climb (frames 217..=228, user request): the left post (237) is behind the prince, the right post
+  (239) and both lintels (238 / 240) in front of him; the dark doorway, stairs and door panel (Mac: the one-piece door 233)
+  behind. Depths in room.rs `EXIT_*_Z` (figure at kid.rs `STAIRS_Z`), the same for sprite and voxel figures, flat and voxel
+  objects; the voxel frames and lintels are separate models for it. Outside the climb the figures stand in front of the
+  whole door as before. The last frames 225..=228 are drawn again (they were hidden while the right post could not cover
+  them): the figure goes up behind the right post and the lintel band.
 - Level end: seq 70 (go_up_leveldoor) ends with op F1 (next level, mechanics.md section 0). leveldoor_open is also set to 2 at `836C`
   (INFERRED: Jaffar killed; then jaffar exit triggers room 24 via trigger_button) and used as a counter on level 8 room 16 (timers `4FF8`).
 
