@@ -5,6 +5,8 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-04
+
 ### Fixed
 
 - After an out-of-memory exit: if the previous pop.log (read before it is truncated; only with an existing settings.json) shows "Out of Memory", the next start lowers shadows, SSAO and tile relief (only where not already lower, saved as normal settings) and shows a one-time message window in the style of the update window. POP_FAKE_OOM=1 shows it for testing.
