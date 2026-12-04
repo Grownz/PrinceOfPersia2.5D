@@ -1081,7 +1081,7 @@ impl World {
             self.sound_if_visible(t.room, 47);
             self.impact(ImpactKind::Chomp, t.room, t.tilepos);
         }
-        if (t.room != self.kid.room || (t.tilepos / COLS as u8) as i32 != self.kid.row || (self.kid.alive && blood == 0)) && f >= 6 {
+        if (t.room != self.kid.room || (t.tilepos / COLS as u8) as i32 != self.kid.row || (!self.kid.alive && blood == 0)) && f >= 6 {
             t.ty = -1;
         }
     }

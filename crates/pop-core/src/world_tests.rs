@@ -140,6 +140,42 @@ fn chompers_start_staggered() {
     assert_eq!(m, [15, 12, 9]);
 }
 
+/// Number of chomper cycles started (frame 2 reached) on tile 11 of room 1 within `n` ticks.
+fn chomps(w: &mut World, n: usize) -> usize {
+    let mut last = w.level.tile_at(1, 11).modifier & 0x7F;
+    let mut c = 0;
+    for _ in 0..n {
+        tick(w, NONE, 1);
+        let f = w.level.tile_at(1, 11).modifier & 0x7F;
+        c += (f == 2 && last != 2) as usize;
+        last = f;
+    }
+    c
+}
+
+#[test]
+fn chomper_keeps_cycling_while_kid_in_row_8a3c() {
+    if crate::no_game_data() { return; }
+    // living kid in the chomper's row: the cycle never stops (docs/tiles.md 7.1)
+    let mut w = world(0, &[(1, 1, 18)], &[]);
+    w.kid.controlled = false;
+    assert!(chomps(&mut w, 100) >= 5);
+    // kid in another row: the running cycle ends at frame >= 6 and stays stopped
+    w.kid.row = 2;
+    chomps(&mut w, 20);
+    assert_eq!(chomps(&mut w, 40), 0);
+}
+
+#[test]
+fn chomper_stops_for_dead_kid_without_blood_8a3c() {
+    if crate::no_game_data() { return; }
+    let mut w = world(0, &[(1, 1, 18)], &[]);
+    w.kid.controlled = false;
+    w.kid.alive = false;
+    chomps(&mut w, 20);
+    assert_eq!(chomps(&mut w, 40), 0);
+}
+
 /// The kid crouches on a potion of `kind` and drinks it (docs/edge_cases.md 5.1). Returns the world after the
 /// pick-up frame and every flash seen on the way.
 fn drink(kind: u8, hp: i32) -> (World, Vec<(u8, u8)>) {
