@@ -303,7 +303,7 @@ pub fn input(
             if open || k.just_pressed(KeyCode::KeyP) {
                 // the fixed step only runs in Playing, so the world stays frozen while paused
                 let can_save = pop_core::sim::SAVE_LEVELS.contains(&g.level) && g.world.exit.is_none() && !g.world.demo;
-                (ui.menu, ui.note) = (Some(Menu::new(Ctx::Pause, can_save, false)), String::new());
+                (ui.menu, ui.note) = (Some(Menu::new(Ctx::Pause, can_save, crate::flow::save_path().is_file())), String::new());
                 next.set(Screen::Paused);
             }
             return;
