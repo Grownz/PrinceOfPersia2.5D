@@ -44,6 +44,8 @@ enum Status {
     Skip,
     /// installed: start the new version
     Done,
+    /// a message with an OK button (the game then starts with the update check skipped)
+    Notice(String),
 }
 
 static STATE: Mutex<Option<Status>> = Mutex::new(None);
@@ -111,6 +113,10 @@ pub fn check(update_check: bool) -> Option<Offer> {
     let _ = std::fs::remove_file(old_exe(&exe));
     if !update_check || std::env::var_os("POP_SKIP_UPDATE").is_some() {
         return None;
+    }
+    // screenshot hook: POP_UPDATE_FAKE=1 shows an offer without the network
+    if std::env::var("POP_UPDATE_FAKE").is_ok_and(|v| v == "1") {
+        return Some(Offer { tag: "v9.9.9".into(), url: String::new(), bytes: 1, sha256: None, notes: String::new() });
     }
     let tmp = std::env::temp_dir().join("pop_latest_release.json");
     let _ = std::fs::remove_file(&tmp);
@@ -215,7 +221,7 @@ fn relaunch(skip: bool) {
     if let Ok(exe) = std::env::current_exe() {
         let mut c = Command::new(exe);
         if skip {
-            c.env("POP_SKIP_UPDATE", "1");
+            c.env("POP_SKIP_UPDATE", "1").env_remove("POP_FAKE_OOM");
         }
         let _ = c.spawn();
     }
@@ -247,6 +253,17 @@ const WIN_H: f32 = 320.0;
 /// window height with the changelog open
 const WIN_H_NOTES: f32 = 600.0;
 
+/// A message window in the look of the update window (one OK button); the game starts afterwards.
+pub fn notice(text: String) {
+    set(Status::Notice(text));
+    App::new()
+        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Prince of Persia x64".into(), resolution: (WIN_W as u32, WIN_H as u32).into(), ..default() }), ..default() }).set(bevy::log::LogPlugin { custom_layer: crate::log_file_layer, ..default() }))
+        .insert_resource(Notes { text: String::new(), open: false })
+        .add_systems(Startup, setup)
+        .add_systems(Update, (ui, crate::screenshot_and_quit))
+        .run();
+}
+
 /// The update window. Returns when the app quits: the game (or the new version) is started by a new process.
 pub fn window(mut offer: Offer) {
     let notes = Notes { text: std::mem::take(&mut offer.notes), open: false };
@@ -255,7 +272,7 @@ pub fn window(mut offer: Offer) {
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Prince of Persia x64 - update".into(), resolution: (WIN_W as u32, WIN_H as u32).into(), ..default() }), ..default() }).set(bevy::log::LogPlugin { custom_layer: crate::log_file_layer, ..default() }))
         .insert_resource(notes)
         .add_systems(Startup, setup)
-        .add_systems(Update, ui)
+        .add_systems(Update, (ui, crate::screenshot_and_quit))
         .run();
 }
 
@@ -288,6 +305,7 @@ fn shape(s: &Status, notes: Option<bool>) -> (String, Option<f32>, Vec<&'static 
         Status::Offer(o) => (format!("Version {} is available (you have {}).\n\nDownload and install it now?  (Y / N)", o.tag.trim_start_matches('v'), current()), None, vec!["Yes (Y)", "No (N)"]),
         Status::Busy { phase, done, total } => (format!("{phase}..."), Some(if *total > 0 { *done as f32 / *total as f32 } else { 1.0 }), vec!["Cancel (Esc)"]),
         Status::Failed(e) => return (format!("Update failed: {e}\n\nThe game starts with the installed version."), None, vec!["Continue"]),
+        Status::Notice(t) => return (t.clone(), None, vec!["OK (Enter)"]),
         Status::Skip | Status::Done => return (String::new(), None, vec![]),
     };
     labels.extend(toggle);
@@ -344,7 +362,7 @@ fn ui(
                 CANCEL.store(true, Ordering::SeqCst);
             }
         }
-        Status::Failed(_) => {
+        Status::Failed(_) | Status::Notice(_) => {
             if press == Some(0) || yes || no {
                 set(Status::Skip);
             }

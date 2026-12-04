@@ -7,6 +7,7 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ### Fixed
 
+- After an out-of-memory exit: if the previous pop.log (read before it is truncated; only with an existing settings.json) shows "Out of Memory", the next start lowers shadows, SSAO and tile relief (only where not already lower, saved as normal settings) and shows a one-time message window in the style of the update window. POP_FAKE_OOM=1 shows it for testing.
 - Out of GPU memory on integrated GPUs (issue #2, Mac data, AMD Radeon iGPU, crash after about 23 s): mesh buffers are now allocated in slabs of at most 64 MiB (growing the one huge slab needed old and new copy at once), voxel meshes and the tile / figure textures are kept on the GPU only (about 210-260 MB less process memory, no visual or frame-time change). On the very first start (no settings.json yet) on an integrated, software or unknown adapter the game begins with shadows low, SSAO off and tile relief off; discrete GPUs and existing settings are untouched, and all three can be raised in Settings > Graphics. POP_FORCE_INTEGRATED=1 simulates the integrated case.
 
 ## [0.7.6] - 2026-12-01

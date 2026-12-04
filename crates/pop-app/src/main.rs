@@ -174,11 +174,21 @@ fn log_file_layer(_: &mut App) -> Option<bevy::log::BoxedLayer> {
 struct DebugText;
 
 fn main() {
+    // last run's log, read before it is truncated below (so an out-of-memory exit is seen exactly once); only with a settings.json,
+    // i.e. not on the very first start. POP_FAKE_OOM=1 pretends it.
+    let oom = std::env::var("POP_FAKE_OOM").is_ok_and(|v| v == "1") || (Settings::path().exists() && std::fs::read_to_string(flow::exe_dir().join("pop.log")).is_ok_and(|t| settings::log_has_oom(&t)));
     if !cfg!(debug_assertions) {
         let _ = std::fs::write(flow::exe_dir().join("pop.log"), "");
         std::panic::set_hook(Box::new(|info| report(&format!("panic: {info}"))));
     }
-    let set = Settings::load();
+    let mut set = Settings::load();
+    if oom {
+        let lowered = set.lower_for_oom();
+        if lowered {
+            set.save();
+        }
+        return update::notice(settings::oom_message(lowered));
+    }
     if set.external_terminal && !cfg!(debug_assertions) {
         flow::console(true);
     }

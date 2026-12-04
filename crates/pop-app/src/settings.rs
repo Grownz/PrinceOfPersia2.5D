@@ -339,6 +339,16 @@ impl Settings {
         }
     }
 
+    /// After an out-of-memory crash: shadows low, no SSAO, no tile relief, each only if not already that low. Returns whether anything changed.
+    pub fn lower_for_oom(&mut self) -> bool {
+        let before = (self.shadow_quality.clone(), self.ssao, self.tile_relief);
+        if self.shadow_quality == "high" {
+            self.shadow_quality = "low".into();
+        }
+        (self.ssao, self.tile_relief) = (false, false);
+        before != (self.shadow_quality.clone(), self.ssao, self.tile_relief)
+    }
+
     /// Integrated / software / unknown adapters (`device_type` as its Debug name) share little memory with the CPU: on the very first
     /// start only (no settings.json yet, so nothing the user chose) and unless POP_RELIEF is set, start with lighter shadows, no SSAO and
     /// no tile relief. Everything is still changeable (and saved as usual) in Settings > Graphics. Returns whether anything was lowered.
@@ -370,6 +380,19 @@ impl Settings {
         let k = &self.keys;
         KeyMap { left: res(&k.left, &d.left), right: res(&k.right, &d.right), up: res(&k.up, &d.up), down: res(&k.down, &d.down), shift: res(&k.shift, &d.shift), pad: PadLayout::parse(&self.pad_layout) }
     }
+}
+
+/// Does a pop.log show wgpu running out of memory (Bevy's render error handler logs "Out of Memory" / "OutOfMemory")?
+pub fn log_has_oom(log: &str) -> bool {
+    log.contains("Out of Memory") || log.contains("OutOfMemory")
+}
+
+/// The text of the dialog after an out-of-memory exit; `lowered`: the settings were changed.
+pub fn oom_message(lowered: bool) -> String {
+    let what = if lowered { "Shadows, ambient occlusion and tile relief have been lowered to use less memory. You can raise them again in Settings > Graphics" } else { "Shadows, ambient occlusion and tile relief are already at their lowest" };
+    format!("The game ran out of graphics memory last time and closed.
+
+{what}; if the problem comes back, try the classic renderer (F5).")
 }
 
 pub fn voxel_columns(setting: &str, env: Option<&str>) -> bool {
@@ -416,6 +439,21 @@ pub fn key_code(name: &str) -> Option<KeyCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oom_in_the_log_lowers_the_settings_once() {
+        assert!(log_has_oom("ERROR bevy_render::error_handler: OutOfMemory RenderError") && log_has_oom("wgpu: Out of Memory"));
+        assert!(!log_has_oom("INFO pop_app: GPU: NVIDIA") && !log_has_oom(""));
+        let mut s = Settings::default();
+        assert!(s.lower_for_oom());
+        assert_eq!((s.shadow_quality.as_str(), s.ssao, s.tile_relief), ("low", false, false));
+        assert!(!s.lower_for_oom(), "already low: nothing changes, nothing saved");
+        s.shadow_quality = "off".into();
+        s.lower_for_oom();
+        assert_eq!(s.shadow_quality, "off", "never raised");
+        s.ssao = true; // the user raised it again; without a new OOM the function is not called
+        assert!(oom_message(true).contains("Settings > Graphics") && oom_message(false).contains("lowest"));
+    }
 
     #[test]
     fn integrated_gpu_lightens_first_run_only() {
