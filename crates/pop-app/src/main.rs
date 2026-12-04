@@ -245,6 +245,14 @@ fn main() {
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }).set(bevy::log::LogPlugin { custom_layer: log_file_layer, ..default() }));
+    // slabs of at most 64 MiB: growing one copies old+new at once, which ran integrated GPUs out of memory (issue #2); the Mac art
+    // has ~100 MB of vertices (the default allows 512 MiB slabs). Draws are batched per slab, so check POP_PERF if this is raised.
+    if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
+        let mut s = render.world_mut().resource_mut::<bevy::render::mesh::allocator::MeshAllocatorSettings>();
+        (s.max_slab_size, s.large_threshold) = (64 << 20, 32 << 20);
+    } else {
+        warn!("no render sub-app: mesh slab size left at the default");
+    }
     // per-pass GPU times (wgpu timestamp queries; the device already has TIMESTAMP_QUERY when the adapter offers it)
     if perf::gpu_timing() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
@@ -276,7 +284,7 @@ fn main() {
         .insert_state(if skip_title { flow::Screen::Playing } else { flow::Screen::Title })
         .insert_resource(cutscene::Cut::load(&dir))
         .add_plugins((fx::plugin, wear::plugin, mirror::plugin, traces::plugin, puffs::plugin))
-        .add_systems(Startup, ((setup, cutscene::setup, debug_cutscene).chain(), kid::setup, (flow::setup, menu_ui::setup, flow::debug_menu).chain(), minimap::setup, probe_gpu)) // first room is built by room::rebuild_on_change
+        .add_systems(Startup, ((probe_gpu, setup, cutscene::setup, debug_cutscene).chain(), kid::setup, (flow::setup, menu_ui::setup, flow::debug_menu).chain(), minimap::setup)) // first room is built by room::rebuild_on_change
         .add_systems(OnEnter(flow::Screen::Title), audio::enter_title)
         .add_systems(OnEnter(flow::Screen::Cutscene), audio::enter_cutscene)
         .add_systems(OnEnter(flow::Screen::Paused), audio::pause)
@@ -465,13 +473,19 @@ fn char_style_key(k: Res<ButtonInput<KeyCode>>, mut style: ResMut<settings::Char
 
 /// R1 capability probe: log the adapter and whether it could do ray queries. Nothing is requested from the device here
 /// (asking for an unsupported feature would fail startup); the classic renderer runs whatever the answer.
-fn probe_gpu(info: Option<Res<bevy::render::renderer::RenderAdapterInfo>>, adapter: Option<Res<bevy::render::renderer::RenderAdapter>>, mode: Res<settings::RenderMode>) {
+fn probe_gpu(info: Option<Res<bevy::render::renderer::RenderAdapterInfo>>, adapter: Option<Res<bevy::render::renderer::RenderAdapter>>, mode: Res<settings::RenderMode>, mut set: ResMut<Settings>) {
     let Some(info) = info else {
         warn!("no render adapter info; renderer {:?}", *mode);
         return;
     };
     let rq = adapter.is_some_and(|a| a.features().contains(bevy::render::settings::WgpuFeatures::EXPERIMENTAL_RAY_QUERY));
     info!("GPU: {} ({:?}, {:?}, driver {} {}), ray queries: {}; renderer {:?}", info.name, info.backend, info.device_type, info.driver, info.driver_info, if rq { "exposed by the adapter (not enabled)" } else { "no" }, *mode);
+    // POP_FORCE_INTEGRATED=1 pretends an integrated adapter (to test the light defaults)
+    let ty = if std::env::var("POP_FORCE_INTEGRATED").is_ok_and(|v| v == "1") { "IntegratedGpu".into() } else { format!("{:?}", info.device_type) };
+    if set.lighten_for_gpu(&ty, std::env::var("POP_RELIEF").is_ok_and(|v| v == "1")) {
+        set.save();
+        info!("first start on a {ty} adapter: shadows low, SSAO off, tile relief off (less GPU memory); raise them in Settings > Graphics");
+    }
 }
 
 /// F7 with the debug text on (or POP_DEBUG_CAM=1): a closer camera, turned 35 degrees around the kid, to inspect voxel depth.

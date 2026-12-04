@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    /// not persisted: settings.json did not exist at start (the GPU probe may then pick lighter defaults, see `lighten_for_gpu`)
+    #[serde(skip)]
+    pub first_run: bool,
     /// "windowed" or "borderless" (F11 toggles)
     pub window: String,
     pub width: u32,
@@ -191,7 +194,7 @@ impl Default for Bindings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { window: "windowed".into(), width: 1280, height: 720, volume: 0.5, muted: false, sound: "adlib".into(), soundfont: "musescore".into(), keys: Bindings::default(), data_path: None, data_source: None, update_check: true, external_terminal: false, render_mode: "enhanced".into(), character_style: "voxel".into(), shadow_quality: "high".into(), ssao: true, atmosphere: true, sun_brightness: "low".into(), tile_textures: "original".into(), column_style: "voxel".into(), object_style: "voxel".into(), voxel_normals: "smooth".into(), voxel_shading: "lit".into(), camera_scroll: "smooth".into(), motion_smoothing: "position".into(), pad_layout: "modern".into(), tile_relief: true, quick_input: true, low_latency_present: false, cinematic_fights: true, minimap: false, minimap_view: MINIMAP_VIEW }
+        Settings { first_run: false, window: "windowed".into(), width: 1280, height: 720, volume: 0.5, muted: false, sound: "adlib".into(), soundfont: "musescore".into(), keys: Bindings::default(), data_path: None, data_source: None, update_check: true, external_terminal: false, render_mode: "enhanced".into(), character_style: "voxel".into(), shadow_quality: "high".into(), ssao: true, atmosphere: true, sun_brightness: "low".into(), tile_textures: "original".into(), column_style: "voxel".into(), object_style: "voxel".into(), voxel_normals: "smooth".into(), voxel_shading: "lit".into(), camera_scroll: "smooth".into(), motion_smoothing: "position".into(), pad_layout: "modern".into(), tile_relief: true, quick_input: true, low_latency_present: false, cinematic_fights: true, minimap: false, minimap_view: MINIMAP_VIEW }
     }
 }
 
@@ -218,6 +221,7 @@ impl Settings {
         let kd = Bindings::default();
         let keys = Bindings { left: field(&k, "left", kd.left, |_| true), right: field(&k, "right", kd.right, |_| true), up: field(&k, "up", kd.up, |_| true), down: field(&k, "down", kd.down, |_| true), shift: field(&k, "shift", kd.shift, |_| true) };
         Settings {
+            first_run: false,
             window: field(&o, "window", d.window, |_| true),
             width: field(&o, "width", d.width, |&w| w > 0),
             height: field(&o, "height", d.height, |&h| h > 0),
@@ -322,7 +326,7 @@ impl Settings {
                 Self::parse(&t)
             }
             Err(_) => {
-                let s = Settings::default();
+                let s = Settings { first_run: true, ..Settings::default() };
                 s.save();
                 s
             }
@@ -333,6 +337,19 @@ impl Settings {
         if let Err(e) = crate::flow::write_atomic(&Self::path(), &self.to_json()) {
             warn!("cannot write settings.json: {e}");
         }
+    }
+
+    /// Integrated / software / unknown adapters (`device_type` as its Debug name) share little memory with the CPU: on the very first
+    /// start only (no settings.json yet, so nothing the user chose) and unless POP_RELIEF is set, start with lighter shadows, no SSAO and
+    /// no tile relief. Everything is still changeable (and saved as usual) in Settings > Graphics. Returns whether anything was lowered.
+    pub fn lighten_for_gpu(&mut self, device_type: &str, relief_env: bool) -> bool {
+        if !self.first_run || !matches!(device_type, "IntegratedGpu" | "Cpu" | "Other") {
+            return false;
+        }
+        self.shadow_quality = "low".into();
+        self.ssao = false;
+        self.tile_relief = relief_env;
+        true
     }
 
     pub fn key_map(&self) -> KeyMap {
@@ -399,6 +416,22 @@ pub fn key_code(name: &str) -> Option<KeyCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integrated_gpu_lightens_first_run_only() {
+        let first = || Settings { first_run: true, ..Settings::default() };
+        let mut s = first();
+        assert!(s.lighten_for_gpu("IntegratedGpu", false));
+        assert_eq!((s.shadow_quality.as_str(), s.ssao, s.tile_relief, s.render_mode.as_str(), s.column_style.as_str()), ("low", false, false, "enhanced", "voxel"));
+        let mut s = first();
+        assert!(s.lighten_for_gpu("Cpu", true) && s.tile_relief, "POP_RELIEF=1 is explicit");
+        for ty in ["DiscreteGpu", "VirtualGpu"] {
+            let mut s = first();
+            assert!(!s.lighten_for_gpu(ty, false) && s.shadow_quality == "high" && s.ssao && s.tile_relief);
+        }
+        let mut saved = Settings::default(); // settings.json existed: the user's values win
+        assert!(!saved.lighten_for_gpu("IntegratedGpu", false) && saved.shadow_quality == "high");
+    }
 
     #[test]
     fn round_trip_and_defaults() {

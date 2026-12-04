@@ -405,9 +405,9 @@ fn mipped(extent: Extent3d, rgba: Vec<u8>, format: TextureFormat, kind: crate::r
     let (w, h) = (extent.width as usize, extent.height as usize);
     let levels = levels.min(crate::relief::mip_levels(w, h));
     if levels <= 1 {
-        return Image::new(extent, TextureDimension::D2, rgba, format, RenderAssetUsages::default());
+        return Image::new(extent, TextureDimension::D2, rgba, format, RenderAssetUsages::RENDER_WORLD);
     }
-    let mut img = Image::new_uninit(extent, TextureDimension::D2, format, RenderAssetUsages::default());
+    let mut img = Image::new_uninit(extent, TextureDimension::D2, format, RenderAssetUsages::RENDER_WORLD);
     img.data = Some(crate::relief::mip_chain(w, h, rgba, kind, levels));
     img.texture_descriptor.mip_level_count = levels;
     img

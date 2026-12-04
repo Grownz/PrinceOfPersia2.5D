@@ -510,7 +510,8 @@ impl VoxelModel {
         if k > 1 {
             pos.iter_mut().for_each(|p: &mut [f32; 3]| p.iter_mut().for_each(|v| *v /= kf));
         }
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        // GPU only (the CPU copy is ~100 MB on the Mac art; Bevy keeps the Aabb); Solari's rt_copy reads the meshes back
+        Mesh::new(PrimitiveTopology::TriangleList, if cfg!(feature = "solari") { RenderAssetUsages::default() } else { RenderAssetUsages::RENDER_WORLD })
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)

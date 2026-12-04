@@ -240,7 +240,7 @@ fn column_assets(meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>,
         Color::srgb_u8(r, g, b).to_linear().to_f32_array()
     }, smooth));
     let rgba: Vec<u8> = px.iter().flat_map(|&p| { let c = rgb(p); [c[0], c[1], c[2], if p == 0 { 0 } else { 255 }] }).collect();
-    let mut img = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    let mut img = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     img.sampler = ImageSampler::nearest();
     let mat = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), perceptual_roughness: 0.9, alpha_mode: AlphaMode::Mask(0.5), ..default() });
     (crate::items::Column { mesh, h: v.h, az: v.axis_z() }, crate::tiles::Tex { mat, w: w as f32, h: h as f32 })
@@ -343,7 +343,7 @@ fn layer(cmds: &mut Commands, quad: &Handle<Mesh>, mats: &mut Assets<StandardMat
 #[allow(clippy::too_many_arguments)]
 fn sheet(cmds: &mut Commands, quad: &Handle<Mesh>, mats: &mut Assets<StandardMaterial>, imgs: &mut Assets<Image>, rgba: Vec<u8>, size: (usize, usize), rect: (f32, f32, f32, f32), depth: f32, shift: f32) -> (Entity, Handle<StandardMaterial>) {
     let (x0, y0, x1, y1) = rect;
-    let mut img = Image::new(Extent3d { width: size.0 as u32, height: size.1 as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    let mut img = Image::new(Extent3d { width: size.0 as u32, height: size.1 as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     img.sampler = ImageSampler::nearest();
     let mat = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, alpha_mode: AlphaMode::Mask(0.5), ..default() });
     let (xa, xb) = (far_at(depth, x0 + shift, 0.0).0, far_at(depth, x1 + shift, 0.0).0);
@@ -426,7 +426,7 @@ fn mac_chamber(cmds: &mut Commands, p: &Palette, meshes: &mut Assets<Mesh>, mats
     // the floor with the bed and the carpet, the columns' feet filled
     let (tex, tw) = mac::floor_texture(&mac::floor_filled(&px, &lab, w, h, s), w, h, s, MAC_FLOOR_EXT);
     let mesh = meshes.add(mac_floor_mesh(h - top, s));
-    let mut img = Image::new(Extent3d { width: tw as u32, height: (h - top) as u32, depth_or_array_layers: 1 }, TextureDimension::D2, tex, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    let mut img = Image::new(Extent3d { width: tw as u32, height: (h - top) as u32, depth_or_array_layers: 1 }, TextureDimension::D2, tex, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     img.sampler = ImageSampler::nearest();
     let unlit = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, ..default() });
     let e = cmds.spawn((Mesh3d(mesh), MeshMaterial3d(unlit.clone()), Transform::from_translation(o), Chamber)).id();
@@ -690,7 +690,7 @@ fn material(c: &mut Cut, imgs: &mut Assets<Image>, mats: &mut Assets<StandardMat
         let [r, g, b] = pal.get(p as usize).copied().unwrap_or([255, 0, 255]);
         [r, g, b, if p == 0 { 0 } else { 255 }]
     }).collect();
-    let mut img = Image::new(Extent3d { width: im.width as u32, height: im.height as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+    let mut img = Image::new(Extent3d { width: im.width as u32, height: im.height as u32, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     img.sampler = ImageSampler::nearest();
     let m = mats.add(StandardMaterial { base_color_texture: Some(imgs.add(img)), unlit: true, alpha_mode: AlphaMode::Mask(0.5), cull_mode: None, double_sided: true, ..default() });
     let (w, h) = im.dos_size();

@@ -5,6 +5,10 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Fixed
+
+- Out of GPU memory on integrated GPUs (issue #2, Mac data, AMD Radeon iGPU, crash after about 23 s): mesh buffers are now allocated in slabs of at most 64 MiB (growing the one huge slab needed old and new copy at once), voxel meshes and the tile / figure textures are kept on the GPU only (about 210-260 MB less process memory, no visual or frame-time change). On the very first start (no settings.json yet) on an integrated, software or unknown adapter the game begins with shadows low, SSAO off and tile relief off; discrete GPUs and existing settings are untouched, and all three can be raised in Settings > Graphics. POP_FORCE_INTEGRATED=1 simulates the integrated case.
+
 ## [0.7.6] - 2026-12-01
 
 Thanks to [chrisff1989](https://www.reddit.com/user/chrisff1989/) for the detailed [bug report on Reddit](https://www.reddit.com/r/PrinceOfPersia/comments/1y7oe4e/comment/19tdu4mqws8kg/) – thx! Where this release stands on each point:
