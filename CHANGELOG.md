@@ -5,6 +5,10 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Fixed
+
+- Seen from below, floor tiles (spikes above all) showed the holes and joints of their top surface on the underside; every face but the top now uses the lip rows of the floor image.
+
 ## [0.7.7] - 2026-12-04
 
 ### Fixed
