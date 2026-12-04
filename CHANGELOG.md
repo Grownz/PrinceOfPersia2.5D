@@ -5,6 +5,10 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Fixed
+
+- Loading a saved game: the pause menu now has a "Load game" row (when PRINCE.SAV exists next to the exe) and Ctrl+L works during a level too (it restarts at the saved level start, no confirmation, like Restart). Ctrl+G outside levels 3-13 and Ctrl+L without a save now show a banner instead of doing nothing; the controls screen and docs say where Load works. Saving is still one slot at a level start, as in the original.
+
 ## [0.7.7] - 2026-12-04
 
 ### Fixed

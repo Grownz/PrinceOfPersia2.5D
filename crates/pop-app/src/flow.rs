@@ -631,14 +631,24 @@ pub fn name_entry(mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>
 pub fn playing(k: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut g: ResMut<Game>, a: Res<KidAssets>, mut f: ResMut<Flow>, mut cut: ResMut<Cut>, mut next: ResMut<NextState<Screen>>, audio: Res<AudioState>, mut hof: ResMut<Hof>) {
     if ctrl(&k) && k.just_pressed(KeyCode::KeyG) && g.world.exit.is_none() {
         // Ctrl+G: only on levels 3..13 (display time of the message UNVERIFIED)
-        if pop_core::sim::SAVE_LEVELS.contains(&g.level) {
-            g.banner = (24, save_game(&g).into());
+        g.banner = (24, if pop_core::sim::SAVE_LEVELS.contains(&g.level) && !g.world.demo { save_game(&g).into() } else { "SAVING WORKS IN LEVELS 3-13".into() });
+    } else if ctrl(&k) && k.just_pressed(KeyCode::KeyG) {
+        g.banner = (24, "SAVING WORKS IN LEVELS 3-13".into()); // exit pending: no save, but say so
+    }
+    // Ctrl+L in a level loads the level-start save like the pause menu's Load (no confirmation, as Restart has none)
+    if !g.world.demo && g.world.exit.is_none() && ctrl(&k) && k.just_pressed(KeyCode::KeyL) {
+        match load_game() {
+            Some(p) => return begin(&mut g, &a, &mut cut, &mut next, p, true, true),
+            None => g.banner = (24, "NO SAVED GAME".into()),
         }
     }
     if g.world.demo {
         // any key during the demo starts the game, Ctrl+L loads (edge_cases.md 4.4); the world itself only sees the arrows/Shift
-        if let Some(p) = (ctrl(&k) && k.just_pressed(KeyCode::KeyL)).then(load_game).flatten() {
-            return begin(&mut g, &a, &mut cut, &mut next, p, true, true);
+        if ctrl(&k) && k.just_pressed(KeyCode::KeyL) {
+            match load_game() {
+                Some(p) => return begin(&mut g, &a, &mut cut, &mut next, p, true, true),
+                None => g.banner = (24, "NO SAVED GAME".into()),
+            }
         }
         if (any_key(&k) && !k.just_pressed(KeyCode::Escape) && !k.just_pressed(KeyCode::KeyP)) || (pad_any(&pads) && !pads.iter().any(|p| p.just_pressed(GamepadButton::Start))) {
             g.world.exit.get_or_insert(Exit::NewGame);
@@ -728,7 +738,7 @@ pub fn debug_menu(mut ui: ResMut<MenuUi>, mut f: ResMut<Flow>, mut hof: ResMut<H
         }
         page => {
             let pause = *state.get() == Screen::Playing;
-            let mut m = Menu::new(if pause { Ctx::Pause } else { Ctx::Title }, pause, false);
+            let mut m = Menu::new(if pause { Ctx::Pause } else { Ctx::Title }, pause, save_path().is_file());
             use crate::menu::Tab;
             m.page = match page {
                 "settings" | "video" | "audio" | "graphics" | "downloads" => Page::Settings,
@@ -825,7 +835,7 @@ pub fn overlay(
     let w = &g.world;
     for (l, mut t) in &mut labels {
         let text = match l {
-            Label::Hint if f.cur().0 == Pic::Title(3) && !f.ending => "Press any key  -  Esc menu  -  Ctrl+L load game".into(),
+            Label::Hint if f.cur().0 == Pic::Title(3) && !f.ending => "Press any key  -  Esc menu  -  Ctrl+L load saved game".into(),
             Label::Hint if f.typing && f.cur().0 == Pic::Hof => "Type your name  -  Enter".into(),
             Label::Hint => String::new(),
             Label::Centre if s == Screen::Paused => "PAUSED  (P: resume)".into(),

@@ -1,7 +1,7 @@
 // release builds have no console window; errors go to pop.log next to the exe
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Prince of Persia remake: title -> game (procedural 3D rooms, original sprites) -> title.
-//! Keys: arrows + Shift = kid, Esc = pause menu / title menu, P = pause, Ctrl+A = restart, Ctrl+G = save, Ctrl+L = load (title/demo), M = mute,
+//! Keys: arrows + Shift = kid, Esc = pause menu / title menu, P = pause, Ctrl+A = restart, Ctrl+G = save, Ctrl+L = load (title, demo and in a level; level-start save only), M = mute,
 //! - / = = volume, F11 = borderless fullscreen, F3 = debug text, controller supported (docs/controls.md)
 //! (with it on: Ctrl+arrows = neighbouring room, Ctrl+PageUp/PageDown = level, sequence viewer keys).
 //! POP_LEVEL / POP_ROOM skip the title; POP_CUTSCENE=<level>|end|timeout|intro plays that cutscene at once (then quits

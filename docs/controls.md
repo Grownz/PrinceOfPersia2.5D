@@ -12,8 +12,8 @@
 | Esc | Playing: pause menu (Esc again resumes); title: menu (start, load, settings, controls, hall of fame, quit) |
 | P | Pause / resume directly |
 | Ctrl+A | Restart the level |
-| Ctrl+G | Save the game (levels 3 to 13) |
-| Ctrl+L | Load the saved game (title screen and demo only) |
+| Ctrl+G | Save the game (levels 3 to 13; it stores the start of the current level, as in the original) |
+| Ctrl+L | Load the saved game (title screen, demo and during a level; replaces the running game by the saved level start, no confirmation; "NO SAVED GAME" if there is none) |
 | Enter, Space, Esc (controller: B, Start) | Title screen: start a new game; skip the intro, story pages, cutscenes and the ending (any other key does nothing there). Demo: any key starts the game |
 | M | Mute / unmute |
 | - / = (numpad - / +) | Master volume down / up (10 % steps) |
@@ -74,7 +74,7 @@ Save, load, volume, mute and fullscreen stay on the keyboard (or the menus).
 
 ## Menus
 
-Menu pages: main / pause menu (Start, Load, Resume, Restart, Save, Settings, Controls, Hall of fame, Quit), Settings, Controls,
+Menu pages: main / pause menu (title: Start, Load; pause: Resume, Restart, Save, Load; both: Settings, Controls, Hall of fame, Quit), Settings, Controls,
 Hall of fame. Settings has four tabs, each option a widget:
 
 | Tab | Widgets |

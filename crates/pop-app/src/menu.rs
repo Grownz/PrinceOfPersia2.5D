@@ -509,7 +509,7 @@ impl Menu {
         let items = |v: &[Item]| v.iter().copied().map(Row::Item).collect::<Vec<_>>();
         match (self.page, self.ctx) {
             (Page::Main, Ctx::Title) => items(&[Start, Load, Settings, Controls, Hof, Quit, Version]).into_iter().filter(|&r| r != Row::Item(Load) || self.has_save).collect(),
-            (Page::Main, Ctx::Pause) => items(&[Resume, Restart, Save, Settings, Controls, QuitTitle, Quit, Version]).into_iter().filter(|&r| r != Row::Item(Save) || self.can_save).collect(),
+            (Page::Main, Ctx::Pause) => items(&[Resume, Restart, Save, Load, Settings, Controls, QuitTitle, Quit, Version]).into_iter().filter(|&r| (r != Row::Item(Save) || self.can_save) && (r != Row::Item(Load) || self.has_save)).collect(),
             (Page::Settings, _) => {
                 let body: Vec<Row> = if self.tab == Tab::Downloads { (0..DL_ROWS).map(Row::Font).collect() } else { (0..OPTS.len()).filter(|&i| OPTS[i].tab == self.tab).map(Row::Opt).collect() };
                 [Row::Tabs].into_iter().chain(body).chain([Row::Item(Back)]).collect()
@@ -854,6 +854,10 @@ mod tests {
         assert_eq!((m.page, m.rows()[m.sel]), (Page::Main, Row::Item(Item::Settings)));
         assert_eq!(m.nav(Nav::Back, &mut s), Some(Action::Close), "Esc on the main page resumes");
         assert!(Menu::new(Ctx::Pause, true, false).rows().contains(&Row::Item(Item::Save)));
+        assert!(!m.rows().contains(&Row::Item(Item::Load)), "no Load row without PRINCE.SAV");
+        let mut m = Menu::new(Ctx::Pause, false, true);
+        m.sel = m.rows().iter().position(|&r| r == Row::Item(Item::Load)).unwrap();
+        assert_eq!(m.nav(Nav::Enter, &mut s), Some(Action::Load), "Load row with a save, even where saving is not possible");
     }
 
     #[test]

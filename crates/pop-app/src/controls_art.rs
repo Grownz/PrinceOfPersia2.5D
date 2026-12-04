@@ -132,7 +132,7 @@ fn rows(b: &Bindings) -> [Vec<(&'static str, Vec<String>)>; 2] {
             ("Pause menu", caps(&[], &["Esc", "P"])),
             ("Restart level", combo(&["Ctrl", "A"])),
             ("Save (levels 3-13)", combo(&["Ctrl", "G"])),
-            ("Load (title)", combo(&["Ctrl", "L"])),
+            ("Load (title and in game)", combo(&["Ctrl", "L"])),
             ("Mute", caps(&[], &["M"])),
             ("Volume down / up", caps(&[], &["-", "="])),
             ("Fullscreen", caps(&[], &["F11"])),
