@@ -30,7 +30,7 @@ do nothing. It works alongside the rebindable keys below.
 With the debug text on (F3): Ctrl+arrows = neighbouring room, Ctrl+PageUp / Ctrl+PageDown = previous / next level (plain PageUp is up+right),
 `,` / `.` = previous / next animation sequence (sequence viewer), Space = restart the sequence, F = flip, C = back to the
 controlled kid at the level start. F7 = closer camera turned 35 degrees around the kid (inspect the voxel depth; also
-`POP_DEBUG_CAM=1`; `POP_CAM_ANGLE="degrees[,distance]"` sets its angle and distance, default 34 degrees, 4 units).
+`POP_DEBUG_CAM=1`; `POP_CAM_ANGLE="degrees[,distance[,height]]"` sets its angle and distance, default 34 degrees, 4 units).
 
 Performance (docs/enhanced_perf.md): `POP_FPS=1` starts with the F9 overlay on and per-pass GPU timing (wgpu timestamp
 queries; F9 alone shows CPU frame times only). `POP_BENCH=<frames>` runs a benchmark (vsync off, 500 warm-up frames,

@@ -8,6 +8,7 @@ The original game data is never part of the repository or a release; see `docs/P
 ### Fixed
 
 - Chompers (slicers) cycled only once when a room loaded and then stayed open: the stop condition used the original's Kid.alive counter (0 = dead) as if it were a flag. They now keep chomping while the kid is alive in their room and row.
+- Seen from below, floor tiles (spikes above all) showed the holes and joints of their top surface on the underside; every face but the top now uses the lip rows of the floor image.
 
 ## [0.7.7] - 2026-12-04
 

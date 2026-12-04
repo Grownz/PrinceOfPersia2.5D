@@ -117,6 +117,12 @@ fn textured_cube() -> Mesh {
     mesh
 }
 
+/// UV of a slab vertex: the top face (normal y > 0) shows the surface rows (holes, joints), every other face the lip rows, so
+/// the underside never shows the spike holes.
+fn slab_uv(t: &[f32; 2], ny: f32, split: f32) -> [f32; 2] {
+    if ny > 0.0 { [t[0], t[1] * split] } else { [t[0], split + t[1] * (1.0 - split)] }
+}
+
 /// The unit cube for a floor slab whose texture has the surface rows on top and the lip rows below (`split` = surface rows /
 /// all rows): the top face shows only the surface, the front and side faces only the lip (the slab is as thick as the lip is
 /// high), instead of the whole image squeezed onto every face.
@@ -124,7 +130,7 @@ fn slab_cube(split: f32) -> Mesh {
     let mut mesh = textured_cube();
     let nrm = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|a| a.as_float3()).unwrap_or_default().to_vec();
     let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0).cloned() else { return mesh };
-    let uv: Vec<[f32; 2]> = uv.iter().zip(&nrm).map(|(t, n)| if n[1] != 0.0 { [t[0], t[1] * split] } else { [t[0], split + t[1] * (1.0 - split)] }).collect();
+    let uv: Vec<[f32; 2]> = uv.iter().zip(&nrm).map(|(t, n)| slab_uv(t, n[1], split)).collect();
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
     mesh
 }
@@ -1327,6 +1333,18 @@ pub fn rebuild_on_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the top face of a slab samples the surface rows (v < split); the bottom and sides sample the lip rows (v >= split).
+    #[test]
+    fn slab_bottom_never_shows_surface_rows() {
+        let split = 0.6;
+        let mesh = slab_cube(split);
+        let nrm = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).unwrap().as_float3().unwrap().to_vec();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else { panic!("uv") };
+        for (n, t) in nrm.iter().zip(uv) {
+            if n[1] > 0.0 { assert!(t[1] <= split + 1e-6) } else { assert!(t[1] >= split - 1e-6, "normal {n:?} uv {t:?}") }
+        }
+    }
 
     /// The climbing prince (voxel squashed to 0.02 behind, 0.035 in front of kid::STAIRS_Z) clears the exit's back pieces and stays behind the right post and lintels; walking figures (VOXEL_Z 0.25) are in front.
     #[test]

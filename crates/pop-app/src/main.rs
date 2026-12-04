@@ -11,7 +11,7 @@
 //! POP_RENDER / POP_CHARS / POP_TILES / POP_COLUMNS / POP_OBJECTS override settings.json "render_mode" / "character_style" / "tile_textures" / "column_style" / "object_style"; F5 toggles classic / enhanced rendering
 //! (plus rt_experimental in a `--features solari` build started in that mode, docs/r3_solari.md),
 //! F6 sprite / voxel characters,
-//! F7 (debug text on, or POP_DEBUG_CAM=1) a closer, turned camera on the kid (POP_CAM_ANGLE="degrees[,distance]").
+//! F7 (debug text on, or POP_DEBUG_CAM=1) a closer, turned camera on the kid (POP_CAM_ANGLE="degrees[,distance[,height]]").
 //! POP_CAMERA=smooth|flip overrides settings.json "camera_scroll" (camera.rs). POP_SET="start=ROOM:TILE,door=N,upside=1,guard=TILE"
 //! (with POP_LEVEL; "gate=N" sets every gate's opening, "exit=1" opens every exit door so "up" in front of it climbs the stairs) changes the first world for screenshots (`debug_set`). POP_MENU = main, settings (video, audio, graphics, downloads), controls, hof, name
 //! or attract opens a menu page or a hall-of-fame screen at once (`flow::debug_menu`).
@@ -505,12 +505,12 @@ fn debug_camera(k: Res<ButtonInput<KeyCode>>, g: Res<Game>, state: Res<State<flo
     let (true, Ok(kt), flow::Screen::Playing | flow::Screen::Paused) = (*on, kid.single(), state.get()) else { return };
     let target = kt.translation.with_z(0.6) + Vec3::Y * 0.6;
     // POP_CAM_ANGLE="degrees[,distance]" (default 34 degrees, 4 units): preset views for screenshots
-    let (deg, dist) = std::env::var("POP_CAM_ANGLE").ok().map_or((34.4, 4.0), |v| {
+    let (deg, dist, up) = std::env::var("POP_CAM_ANGLE").ok().map_or((34.4, 4.0, None), |v| {
         let mut it = v.split(',').map(|x| x.trim().parse::<f32>().ok());
-        (it.next().flatten().unwrap_or(34.4), it.next().flatten().unwrap_or(4.0))
+        (it.next().flatten().unwrap_or(34.4), it.next().flatten().unwrap_or(4.0), it.next().flatten())
     });
     for mut t in &mut cam {
-        *t = Transform::from_translation(target + Quat::from_rotation_y(deg.to_radians()) * Vec3::new(0.0, dist / 4.0, dist)).looking_at(target, Vec3::Y);
+        *t = Transform::from_translation(target + Quat::from_rotation_y(deg.to_radians()) * Vec3::new(0.0, up.unwrap_or(dist / 4.0), dist)).looking_at(target, Vec3::Y);
     }
 }
 
