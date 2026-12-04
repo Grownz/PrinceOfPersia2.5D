@@ -789,6 +789,142 @@ fn script() -> Option<&'static Vec<Keys>> {
 
 #[cfg(test)]
 mod tests {
+    /// Measurement tool (no assertions): `POP_DATA=.. [POP_MAC_IMG=..] cargo test --profile release-fast -p pop-app sword_audit -- --ignored --nocapture`.
+    /// Prints, per data source, the sword byte / table entry / shown flags of every frame used by the fight sequences, and
+    /// the per-tick frame / sword / sword_shown of a headless sheathe and strike.
+    #[test]
+    #[ignore]
+    fn sword_audit() {
+        use pop_core::exe::Op;
+        let mut sources: Vec<(&str, String)> = vec![];
+        if let Ok(d) = std::env::var("POP_DATA") { sources.push(("DOS", d)); }
+        if let Some(img) = std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))) {
+            let dir = img.to_string_lossy().into_owned();
+            pop_core::vfs::mount(&dir, pop_core::mac::Mac::open(&img).unwrap().files());
+            sources.push(("MAC", dir));
+        }
+        for (name, dir) in sources {
+            let a = super::KidAssets::load(&dir);
+            println!("=== {name}: sword table ({} entries)", a.sword_table.len());
+            let mut frames: std::collections::BTreeSet<u8> = (151..=158).chain(165..=174).chain(207..=210).chain(229..=240).collect();
+            for seq in [75, 66, 58, 62, 61, 69, 55, 92, 93, 74, 57, 89, 90, 56, 59, 60, 63, 64, 65, 67, 68, 70, 72, 73] {
+                for op in a.data.exe.sequence(seq).unwrap_or_default() { if let Op::Frame(f) = op { frames.insert(f); } }
+            }
+            println!("frame image swordbyte chtab idx table(img,dx,dy) shown[sword=2] shown[sword=0] orig-doc-rule[sword=0]");
+            let (mut hidden_sheath, mut over) = (vec![], vec![]);
+            for &f in &frames {
+                let fr = a.data.frames.get(f as usize).copied().unwrap_or_default();
+                let idx = (fr.sword & 0x3F) as usize;
+                let tab = a.sword_table.get(idx).copied();
+                if idx >= 51 { over.push(f); }
+                let k = |sword| { let mut k = pop_core::kid::Kid::default(); (k.frame, k.sword, k.charid) = (f, sword, 0); k };
+                let (s2, s0) = (super::sword_shown(&k(2)), super::sword_shown(&k(0)));
+                println!("{f:3} img {:3} sw {:#04x} chtab {} idx {idx:2} tab {:?} shown2 {} shown0 {} frame dx {} dy {} flags {:#04x}", fr.image, fr.sword, 2 + (fr.sword >> 6), tab, s2 as u8, s0 as u8, fr.dx, fr.dy, fr.flags);
+                if idx != 0 && s2 && !s0 && !(229..=237).contains(&f) { hidden_sheath.push(f); }
+            }
+            println!("frames with a table entry that sword=0 hides: {hidden_sheath:?}; idx >= 51: {over:?}");
+            for seq in [92, 93, 75, 66, 58, 62, 61, 69, 55, 74] {
+                println!("seq {seq} frames: {:?}", a.data.exe.sequence(seq).unwrap_or_default().iter().filter_map(|o| if let Op::Frame(f) = o { Some(*f) } else { None }).collect::<Vec<_>>());
+            }
+            if name == "MAC" {
+                let img = pop_core::mac::find_image(std::path::Path::new(&std::env::var("POP_MAC_IMG").unwrap())).unwrap();
+                let blocks = pop_core::mac::Mac::open(&img).unwrap().shape_blocks().unwrap();
+                println!("--- MAC shape headers (2x px): block 700 slot = sword image + 1; block 400 slot = kid image + 1");
+                for n in 0..=34usize { if let Some(Some(sh)) = blocks.get(&700).and_then(|b| b.get(n + 1)) { println!("sword img {n} w {} h {} hdr dx {} dy {}", sh.w, sh.h, sh.dx, sh.dy); } }
+                for n in 159..=171usize { if let Some(Some(sh)) = blocks.get(&400).and_then(|b| b.get(n + 1)) { println!("kid img {n} w {} h {} hdr dx {} dy {}", sh.w, sh.h, sh.dx, sh.dy); } }
+            }
+            // connection metric: smallest Chebyshev distance (DOS px) between any sword pixel and any body pixel, facing right
+            // (0..=1 = touching; the hilt should be in the hand). Mirrored facing left gives the same number.
+            println!("--- {name} sword-to-body gap (px), frames with a drawn sword");
+            for f in (150u8..=240).chain(207..=210) {
+                let fr = a.data.frames[f as usize];
+                let Some((img, dx, dy)) = a.sword_table.get((fr.sword & 0x3F) as usize).copied().filter(|t| t.0 != 255) else { continue };
+                let (Some((bi, _)), Some((si, _))) = (super::decoded(&a, if fr.sword >> 6 == 3 { 0 } else { 255 }, fr.image, false, 0, false), super::decoded(&a, 254, img, false, 0, false)) else { continue };
+                if fr.sword >> 6 == 3 { continue; }
+                // right-facing, body right edge at 0: body x = x - w, sword x = dx + x - sw; y: bottoms at 0 and dy
+                let pts = |im: &pop_core::image::Image, x0: i32, y0: i32| -> Vec<(i32, i32)> { (0..im.height).flat_map(|y| (0..im.width).map(move |x| (x, y))).filter(|&(x, y)| im.pixels[y * im.width + x] != 0).map(|(x, y)| ((im.width - 1 - x) as i32 + x0, y as i32 + y0)).collect() };
+                let (bp, sp) = (pts(&bi, -(bi.width as i32), -(bi.height as i32) + 1), pts(&si, dx as i32 - si.width as i32, dy as i32 - si.height as i32 + 1));
+                let gap = sp.iter().flat_map(|s| bp.iter().map(move |b| (s.0 - b.0).abs().max((s.1 - b.1).abs()))).min().unwrap_or(99);
+                // experiment: body moved by the Mac header dx of its shape (2x px, halved), both signs, right-facing frame
+                let hdr = if name == "MAC" { let img = pop_core::mac::find_image(std::path::Path::new(&std::env::var("POP_MAC_IMG").unwrap())).unwrap(); pop_core::mac::Mac::open(&img).unwrap().shape_blocks().unwrap().get(&400).and_then(|b| b.get(fr.image as usize + 1).cloned().flatten()).map_or(0, |sh| sh.dx as i32 / 2) } else { 0 };
+                let alt = |sh: i32| sp.iter().flat_map(|s| bp.iter().map(move |b| (s.0 - (b.0 + sh)).abs().max((s.1 - b.1).abs()))).min().unwrap_or(99);
+                println!("frame {f:3} hdr_dx/2 {hdr:3} gap_if_body_shifted +{} {} / -{} {}", hdr, alt(hdr), hdr, alt(-hdr));
+                println!("frame {f:3} idx {:2} gap {gap:2} body {}x{} sword img {img} {}x{} dx {dx} dy {dy} body x-extent {:?}{}", fr.sword & 0x3F, bi.width, bi.height, si.width, si.height, bp.iter().map(|p| p.0).max(), if gap > 1 { "  DETACHED" } else { "" });
+            }
+            // contact sheet (POP_SWORD_SHEET=dir): body + sword composed in DOS px with draw_sword's formula (body anchored at its
+            // bottom-right/left edge, sword offset by the table's dx / dy), 3x, facing right then left, as PPM
+            if let Ok(out) = std::env::var("POP_SWORD_SHEET") {
+                let list: Vec<u8> = (151..=158).chain([165, 167, 168, 169, 172, 173, 174]).chain(229..=240).collect();
+                for left in [false, true] {
+                    let (cw, ch, sc, cols) = (80usize, 80usize, 3usize, 8usize);
+                    let rows = list.len().div_ceil(cols);
+                    let mut px = vec![[40u8, 40, 60]; cw * ch * cols * rows * sc * sc];
+                    let mut put = |tx: usize, ty: usize, im: &pop_core::image::Image, pal: &[[u8; 3]], x0: i32, y0: i32, mirror: bool| {
+                        for y in 0..im.height { for x in 0..im.width {
+                            let v = im.pixels[y * im.width + x]; if v == 0 { continue; }
+                            let sx = if mirror { im.width - 1 - x } else { x } as i32 + x0; let sy = y as i32 + y0;
+                            if !(0..cw as i32).contains(&sx) || !(0..ch as i32).contains(&sy) { continue; }
+                            for j in 0..sc { for i in 0..sc { px[((ty * ch + sy as usize) * sc + j) * cw * cols * sc + (tx * cw + sx as usize) * sc + i] = pal[v as usize]; } }
+                        } }
+                    };
+                    for (n, &f) in list.iter().enumerate() {
+                        let (tx, ty) = (n % cols, n / cols);
+                        let fr = a.data.frames[f as usize];
+                        let Some((bi, bp)) = super::decoded(&a, 255, fr.image, false, 0, false) else { continue };
+                        let bottom = 70i32;
+                        let edge = if left { 24 } else { 56 }; // left edge when facing left, right edge (exclusive) when facing right
+                        let bx = if left { edge } else { edge - bi.width as i32 };
+                        put(tx, ty, &bi, &bp, bx, bottom - bi.height as i32 + 1, !left);
+                        if let Some((img, dx, dy)) = a.sword_table.get((fr.sword & 0x3F) as usize).copied().filter(|t| t.0 != 255) {
+                            if let Some((si, sp)) = super::decoded(&a, 254, img, false, 0, false) {
+                                let dxs = if left { -(dx as i32) } else { dx as i32 };
+                                let sx = if left { edge + dxs } else { edge + dxs - si.width as i32 };
+                                put(tx, ty, &si, &sp, sx, bottom + dy as i32 - si.height as i32 + 1, !left);
+                            }
+                        }
+                    }
+                    let (w, h) = (cw * cols * sc, ch * rows * sc);
+                    let mut o = format!("P6
+{w} {h}
+255
+").into_bytes();
+                    for p in &px { o.extend_from_slice(p); }
+                    std::fs::write(format!("{out}/sheet_{name}_{}.ppm", if left { "left" } else { "right" }), o).unwrap();
+                }
+                println!("sheet frames in order: {:?}", list);
+            }
+            // headless: en garde kid alone; down = sheathe, shift = strike
+            use pop_core::kid::Keys;
+            let none = Keys::default();
+            let run = |label: &str, keys: &[(Keys, usize)]| {
+                let mut b = vec![0u8; 2305];
+                for c in 0..10 { b[10 + c] = 1; b[20 + c] = 1; }
+                for g in 2119..2143 { b[g] = 30; }
+                (b[2112], b[2113], b[2114]) = (1, 11, 255);
+                b[2048] = 24;
+                let mut w = pop_core::sim::World::new(a.data.clone(), pop_core::level::Level::parse(&b).unwrap(), 2);
+                w.kid.sword = 2; w.kid.have_sword = true;
+                w.kid_start_seq(57);
+                w.kid.controlled = true;
+                println!("--- {name} {label}");
+                let mut n = 0;
+                for &(k, ticks) in keys {
+                    let mut t = 0;
+                    while t < ticks {
+                        if w.step(k) {
+                            t += 1; n += 1;
+                            let kd = &w.kid;
+                            let fr = w.data.frames[kd.frame as usize];
+                            println!("tick {n:3} seq {:3} frame {:3} action {} sword {} idx {:2} shown {} keys {}", kd.seq, kd.frame, kd.action, kd.sword, fr.sword & 0x3F, super::sword_shown(kd) as u8, if k.down { "down" } else if k.shift { "shift" } else { "-" });
+                        }
+                    }
+                }
+            };
+            run("sheathe (down held)", &[(none, 12), (Keys { down: true, ..none }, 4), (none, 40)]);
+            run("strike (shift tap)", &[(none, 12), (Keys { shift: true, ..none }, 2), (none, 30)]);
+        }
+    }
+
     #[test]
     fn blood_flecks_then_covers_the_blade_but_not_the_hilt() {
         // 12 grey blade pixels (palette 1) and a gold hilt pixel (palette 2)
