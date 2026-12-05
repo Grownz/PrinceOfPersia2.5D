@@ -5,6 +5,20 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-05
+
+Thanks again to [chrisff1989](https://www.reddit.com/user/chrisff1989/) for the [second bug report](https://www.reddit.com/r/PrinceOfPersia/comments/1y7oe4e/comment/19tiu6hkbz2hx/)! Where this release stands on each point:
+
+- [x] Loading: the pause menu now has a "Load game" row and Ctrl+L works during play too (the game still saves the start of the level, like the original); Ctrl+G and Ctrl+L say so when they cannot act.
+- [ ] Separate saves to revisit levels: not done, there is still one save slot (like the original).
+- [x] Trap blades (chompers) only triggered once: they now keep snapping while the Prince is in their row.
+- [x] Spike holes visible from below: the undersides of floor tiles no longer show them.
+- [x] Sword detached from the hand (Mac data): fixed for the sheathing and the strike frames; one frame (163) is still about 2 px further off than on DOS. The DOS data showed no detachment.
+
+Mac sword in the hand, before (left) and after (right), in a fight (click for the full image):
+
+[<img src="https://github.com/Grownz/PrinceOfPersia2.5D/releases/download/v0.7.8/mac_sword_before_after.jpg" width="480" alt="Mac sword position before and after">](https://github.com/Grownz/PrinceOfPersia2.5D/releases/download/v0.7.8/mac_sword_before_after.jpg)
+
 ### Fixed
 
 - Chompers (slicers) cycled only once when a room loaded and then stayed open: the stop condition used the original's Kid.alive counter (0 = dead) as if it were a flag. They now keep chomping while the kid is alive in their room and row.
