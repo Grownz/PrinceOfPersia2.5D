@@ -527,16 +527,24 @@ fn draw_char(
     let p = Vec2::new(if k.facing_left { c.x - lw / 2.0 } else { c.x + lw / 2.0 }, c.y - lh / 2.0); // the anchor
     // facing left: p.x is the left edge, image as stored; facing right: p.x is the right edge and the image is mirrored
     let (cx, flip) = if k.facing_left { (p.x + sw / 2.0, 1.0) } else { (p.x - sw / 2.0, -1.0) };
+    // Mac body images carry a forward offset the sword table does not know (`image::shift`): only the body moves, p stays the sword's base
+    let drawn_cx = cx - flip * body_shift(a, f.sword, key.0, key.1, k) as f32 / 32.0;
     let vz = settle_z(&mut a.voxel_zs[slot], k.frame, k.action, dt);
     let hang = hang_of(k.frame, env.size_of(&f).0 as i32, f.dy as i32);
     // the 2x image starts at the DOS image's top-left (`mac::halve`): an odd height is half a DOS px short at the bottom, so it hangs from the top
-    show(a, vx, key, !k.facing_left, m, Vec3::new(cx, p.y + lh - sh / 2.0, if on_stairs(k.frame) { STAIRS_Z } else { 0.6 }), Vec2::new(flip * sw, sh), vz, hang, t, mat, mesh);
+    show(a, vx, key, !k.facing_left, m, Vec3::new(drawn_cx, p.y + lh - sh / 2.0, if on_stairs(k.frame) { STAIRS_Z } else { 0.6 }), Vec2::new(flip * sw, sh), vz, hang, t, mat, mesh);
     // hit flash (voxel only): hp_delta stays negative until the next logic tick clears it
     if k.hp_delta < 0 && mat.0 == a.voxel_mat {
         mat.0 = a.voxel_flash.clone();
     }
     *centre = Some(Vec2::new(cx, p.y));
     Some(p)
+}
+
+/// DOS px the prince's body image is drawn forward (`image::shift`), only while a sword is drawn from it (the sword table's positions are relative to the DOS anchor); 0 for DOS data and guards.
+fn body_shift(a: &KidAssets, sword: u8, kind: u8, image: u8, k: &Kid) -> i32 {
+    let held = kind == 255 && a.sword_table.get((sword & 0x3F) as usize).is_some_and(|t| t.0 != 255) && sword_shown(k);
+    if held { a.dat.get(401 + image as u16).map_or(0, image::shift) } else { 0 }
 }
 
 /// Depth (world z) of the voxel figures' centre. Tile blocks span z -0.5..0.5 (room.rs), so the figure stands inside the
@@ -831,25 +839,13 @@ mod tests {
                 let blocks = pop_core::mac::Mac::open(&img).unwrap().shape_blocks().unwrap();
                 println!("--- MAC shape headers (2x px): block 700 slot = sword image + 1; block 400 slot = kid image + 1");
                 for n in 0..=34usize { if let Some(Some(sh)) = blocks.get(&700).and_then(|b| b.get(n + 1)) { println!("sword img {n} w {} h {} hdr dx {} dy {}", sh.w, sh.h, sh.dx, sh.dy); } }
-                for n in 159..=171usize { if let Some(Some(sh)) = blocks.get(&400).and_then(|b| b.get(n + 1)) { println!("kid img {n} w {} h {} hdr dx {} dy {}", sh.w, sh.h, sh.dx, sh.dy); } }
+                for n in 0..=219usize { if let Some(Some(sh)) = blocks.get(&400).and_then(|b| b.get(n + 1)) { println!("kid img {n} w {} h {} hdr dx {} dy {}", sh.w, sh.h, sh.dx, sh.dy); } }
             }
             // connection metric: smallest Chebyshev distance (DOS px) between any sword pixel and any body pixel, facing right
             // (0..=1 = touching; the hilt should be in the hand). Mirrored facing left gives the same number.
             println!("--- {name} sword-to-body gap (px), frames with a drawn sword");
             for f in (150u8..=240).chain(207..=210) {
-                let fr = a.data.frames[f as usize];
-                let Some((img, dx, dy)) = a.sword_table.get((fr.sword & 0x3F) as usize).copied().filter(|t| t.0 != 255) else { continue };
-                let (Some((bi, _)), Some((si, _))) = (super::decoded(&a, if fr.sword >> 6 == 3 { 0 } else { 255 }, fr.image, false, 0, false), super::decoded(&a, 254, img, false, 0, false)) else { continue };
-                if fr.sword >> 6 == 3 { continue; }
-                // right-facing, body right edge at 0: body x = x - w, sword x = dx + x - sw; y: bottoms at 0 and dy
-                let pts = |im: &pop_core::image::Image, x0: i32, y0: i32| -> Vec<(i32, i32)> { (0..im.height).flat_map(|y| (0..im.width).map(move |x| (x, y))).filter(|&(x, y)| im.pixels[y * im.width + x] != 0).map(|(x, y)| ((im.width - 1 - x) as i32 + x0, y as i32 + y0)).collect() };
-                let (bp, sp) = (pts(&bi, -(bi.width as i32), -(bi.height as i32) + 1), pts(&si, dx as i32 - si.width as i32, dy as i32 - si.height as i32 + 1));
-                let gap = sp.iter().flat_map(|s| bp.iter().map(move |b| (s.0 - b.0).abs().max((s.1 - b.1).abs()))).min().unwrap_or(99);
-                // experiment: body moved by the Mac header dx of its shape (2x px, halved), both signs, right-facing frame
-                let hdr = if name == "MAC" { let img = pop_core::mac::find_image(std::path::Path::new(&std::env::var("POP_MAC_IMG").unwrap())).unwrap(); pop_core::mac::Mac::open(&img).unwrap().shape_blocks().unwrap().get(&400).and_then(|b| b.get(fr.image as usize + 1).cloned().flatten()).map_or(0, |sh| sh.dx as i32 / 2) } else { 0 };
-                let alt = |sh: i32| sp.iter().flat_map(|s| bp.iter().map(move |b| (s.0 - (b.0 + sh)).abs().max((s.1 - b.1).abs()))).min().unwrap_or(99);
-                println!("frame {f:3} hdr_dx/2 {hdr:3} gap_if_body_shifted +{} {} / -{} {}", hdr, alt(hdr), hdr, alt(-hdr));
-                println!("frame {f:3} idx {:2} gap {gap:2} body {}x{} sword img {img} {}x{} dx {dx} dy {dy} body x-extent {:?}{}", fr.sword & 0x3F, bi.width, bi.height, si.width, si.height, bp.iter().map(|p| p.0).max(), if gap > 1 { "  DETACHED" } else { "" });
+                for guard in [false, true] { if let Some((before, after)) = gap(&a, f, guard) { println!("{}frame {f:3} gap {before:2} -> {after:2}{}", if guard { "guard " } else { "" }, if after > 2 { "  DETACHED" } else { "" }); } }
             }
             // contact sheet (POP_SWORD_SHEET=dir): body + sword composed in DOS px with draw_sword's formula (body anchored at its
             // bottom-right/left edge, sword offset by the table's dx / dy), 3x, facing right then left, as PPM
@@ -922,6 +918,34 @@ mod tests {
             };
             run("sheathe (down held)", &[(none, 12), (Keys { down: true, ..none }, 4), (none, 40)]);
             run("strike (shift tap)", &[(none, 12), (Keys { shift: true, ..none }, 2), (none, 30)]);
+        }
+    }
+
+    /// Smallest Chebyshev distance (DOS px) between a sword pixel and a body pixel of kid frame `f` facing right (the mirrored
+    /// facing left gives the same number): (as drawn without, with) the Mac body's forward shift (`pop_core::image::shift`).
+    fn gap(a: &super::KidAssets, f: u8, guard: bool) -> Option<(i32, i32)> {
+        let fr = if guard { *a.data.gframes.get((f as usize).checked_sub(150)?)? } else { a.data.frames[f as usize] };
+        let (img, dx, dy) = a.sword_table.get((fr.sword & 0x3F) as usize).copied().filter(|t| t.0 != 255)?;
+        if (fr.sword >> 6 == 3) != guard { return None; }
+        let ((bi, _), (si, _)) = (super::decoded(a, if guard { 0 } else { 255 }, fr.image, false, 0, false)?, super::decoded(a, 254, img, false, 0, false)?);
+        let shift = pop_core::image::shift(if guard { a.gdats[0].get(751 + fr.image as u16)? } else { a.dat.get(401 + fr.image as u16)? });
+        // body right edge at 0: body x = x - w, sword x = dx + x - sw; y: bottoms at 0 and dy
+        let pts = |im: &pop_core::image::Image, x0: i32, y0: i32| -> Vec<(i32, i32)> { (0..im.height).flat_map(|y| (0..im.width).map(move |x| (x, y))).filter(|&(x, y)| im.pixels[y * im.width + x] != 0).map(|(x, y)| ((im.width - 1 - x) as i32 + x0, y as i32 + y0)).collect() };
+        let (bp, sp) = (pts(&bi, -(bi.width as i32), -(bi.height as i32) + 1), pts(&si, dx as i32 - si.width as i32, dy as i32 - si.height as i32 + 1));
+        let g = |sh: i32| sp.iter().flat_map(|s| bp.iter().map(move |b| (s.0 - (b.0 + sh)).abs().max((s.1 - b.1).abs()))).min().unwrap_or(99);
+        Some((g(0), g(shift)))
+    }
+
+    /// Mac data: the sword stays in the hand on the sheathing frames and the first strike frame (it was 4..10 px off before the body shift).
+    #[test]
+    fn mac_sword_touches_the_hand() {
+        let Some(img) = std::env::var("POP_MAC_IMG").ok().and_then(|p| pop_core::mac::find_image(std::path::Path::new(&p))) else { return eprintln!("skipping: no Mac disk image") };
+        let dir = img.to_string_lossy().into_owned();
+        pop_core::vfs::mount(&dir, pop_core::mac::Mac::open(&img).unwrap().files());
+        let a = super::KidAssets::load(&dir);
+        for f in [233u8, 234, 235, 236, 154] {
+            let (_, after) = gap(&a, f, false).unwrap();
+            assert!(after <= 2, "frame {f}: sword {after} px from the body");
         }
     }
 

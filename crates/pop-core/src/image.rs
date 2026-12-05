@@ -17,6 +17,11 @@ pub struct Image {
 
 pub const NATIVE: usize = 0x80;
 
+/// DOS px a Mac character body is drawn forward of the DOS anchor (the Mac shape header's positive dx, halved; flags bits 0..6, 0 in the DOS images).
+pub fn shift(res: &[u8]) -> i32 {
+    (rd16(res, 4).unwrap_or(0) & 0x3F) as i32
+}
+
 impl Image {
     /// Width and height in DOS pixels (pixels / scale).
     pub fn dos_size(&self) -> (f32, f32) {

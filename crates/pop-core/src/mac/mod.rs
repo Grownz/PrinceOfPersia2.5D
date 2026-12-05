@@ -269,7 +269,12 @@ impl Mac {
                         px.iter_mut().filter(|p| p.is_some_and(|v| clut.get(v as usize) == Some(&[0, 0, 0]))).for_each(|p| *p = None);
                     }
                 }
-                let img = image8(&h, Some(&shapes::Shape { px: full, ..*s }));
+                let mut img = image8(&h, Some(&shapes::Shape { px: full, ..*s }));
+                if block == 400 {
+                    // the prince's body: the header's forward reach (positive dx, halved) rides in the flags' low bits, see `image::shift`
+                    // (the guards' sword gaps are within 2 px without it)
+                    img[4] |= h.dx.clamp(0, 0x3F) as u8;
+                }
                 if bases.len() == 2 {
                     f.entry(tile_id(i)).or_insert(img);
                 } else {
