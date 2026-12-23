@@ -17,6 +17,9 @@ The original game data is never part of the repository or a release; see `docs/P
 - The release workflow builds with a read-only token and publishes in a separate job; all actions are pinned to commits and CI has `contents: read` only.
 - `tools/hygiene.ps1` keeps a worktree that holds ignored files other than the build output (game data, soundfonts, settings).
 - "Releases" in the update window opens explorer.exe by its full path.
+- The Macintosh data loaders no longer trust sizes from the file: a damaged image can no longer ask for gigabytes (shape size, zero runs, LZSS and HFS lengths) or loop for minutes (nested shape loops); it is refused instead.
+- Mac music: the same key struck twice on a channel with an instrument change in between releases both notes (before, one could stay on).
+- Loose floors in row 0 of the room below now shake when the Prince lands from a fall in the room above (by symmetry with the row above, not verified against the original).
 
 ## [0.7.8] - 2026-12-05
 

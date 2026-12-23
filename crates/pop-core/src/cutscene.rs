@@ -105,7 +105,7 @@ pub fn hourglass_frame(rem_min: i32) -> u8 {
 
 /// get_torch_frame (0000:8CC5) with r = prandom(255).
 pub fn torch_frame(prev: u8, r: u32) -> u8 {
-    if r < 9 && r != prev as u32 { r as u8 } else { (prev + 1) % 9 }
+    if r < 9 && r != prev as u32 { r as u8 } else { ((prev as u32 + 1) % 9) as u8 }
 }
 
 impl Scene {

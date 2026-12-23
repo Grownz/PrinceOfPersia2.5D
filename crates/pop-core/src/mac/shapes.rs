@@ -12,6 +12,10 @@ pub struct Shape {
     pub px: Vec<Option<u8>>,
 }
 
+/// Largest shape (pixels) and most tokens (loop passes included) `decode` accepts; the game's shapes are far below both.
+const MAX_PIXELS: usize = 1 << 20;
+const MAX_TOKENS: u32 = 1 << 22;
+
 /// Token b: bit 7 = next row (before the token); n = b & 0x1F (0x1F: n = next byte + 0x1F); count = n + 1; type (b >> 5) & 3:
 /// 0 = run of one byte (n = 0: end), 1 = count literal bytes, 2 = skip count pixels, 3 = loop (n > 0 opens a block run
 /// n + 1 times, n = 0 closes it; with no open block it ends the shape). Returns None for a stream that runs off its end or draws
@@ -20,7 +24,12 @@ pub fn decode(s: &[u8]) -> Option<Shape> {
     let (w, h) = (be16(s, 0)? as usize, be16(s, 2)? as usize);
     let (dx, dy) = (be16(s, 4)? as i16, be16(s, 6)? as i16);
     let d = s.get(8..)?;
+    // a shape is at most a few hundred pixels wide; the header is not trusted (0xFFFF x 0xFFFF would be 8.6 GB)
+    if w.checked_mul(h)? > MAX_PIXELS {
+        return None;
+    }
     let mut px = vec![None; w * h];
+    let mut budget = MAX_TOKENS;
     let (mut i, mut x, mut y, mut stack): (usize, usize, usize, Vec<(usize, i32)>) = (0, 0, 0, Vec::new());
     let mut put = |x: &mut usize, y: usize, v: u8| -> Option<()> {
         if *x >= w || y >= h {
@@ -31,6 +40,8 @@ pub fn decode(s: &[u8]) -> Option<Shape> {
         Some(())
     };
     loop {
+        // nested loop tokens multiply (287 passes per level): four levels would never end
+        budget = budget.checked_sub(1)?;
         let b = *d.get(i)?;
         i += 1;
         if b & 0x80 != 0 {
@@ -100,5 +111,17 @@ mod tests {
         let s = [0, 4, 0, 2, 0, 0, 0, 0, 0x01, 7, 0x40, 0x20, 9, 0x80 | 0x61, 0x20, 5, 0x60, 0x60, 0];
         let sh = super::decode(&s).unwrap();
         assert_eq!(sh.px, [Some(7), Some(7), None, Some(9), Some(5), Some(5), None, None]);
+    }
+
+    #[test]
+    fn a_damaged_shape_is_refused_not_allocated_or_looped_forever() {
+        // header 0xFFFF x 0xFFFF
+        assert!(super::decode(&[0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0]).is_none());
+        // four nested loop blocks of 287 passes each: about 6.8e9 passes without the budget
+        let mut s = vec![0, 1, 0, 1, 0, 0, 0, 0];
+        s.extend([0x7F, 0xFF].repeat(4));
+        s.extend([0x60; 4]);
+        s.push(0);
+        assert!(super::decode(&s).is_none());
     }
 }

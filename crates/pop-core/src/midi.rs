@@ -155,7 +155,9 @@ impl Smf {
         let shift = |p: u8| MAC_MAP.get(p as usize).map_or(0, |m| m.1 as i32);
         let fold = |p: u8, key: u8| fold_up(p as usize, key, GM_BASS_FLOOR);
         let mut prog: [u8; 16] = std::array::from_fn(|c| c as u8);
-        let mut held = std::collections::HashMap::new(); // (ch, key) -> shifted key, so a note off follows a program change
+        // (ch, key) -> the shifted keys of its sounding notes, oldest first, so a note off follows a program change (and the same
+        // key struck twice releases the two notes in turn)
+        let mut held: std::collections::HashMap<(u8, u8), Vec<u8>> = std::collections::HashMap::new();
         let mut events = vec![Event { tick: 0, micros: 0, msg: Msg::Sysex { sub: 0, arg: 12 } }];
         events.extend((0..16u8).map(|ch| Event { tick: 0, micros: 0, msg: Msg::Program { ch, prog: pick(ch) } }));
         for e in &self.events {
@@ -167,10 +169,10 @@ impl Smf {
                 Msg::NoteOn { ch, key, vel } => {
                     let p = prog[ch as usize & 15];
                     let k = (fold(p, key) as i32 + shift(p)).clamp(0, 127) as u8;
-                    held.insert((ch, key), k);
+                    held.entry((ch, key)).or_default().push(k);
                     Msg::NoteOn { ch, key: k, vel }
                 }
-                Msg::NoteOff { ch, key } => Msg::NoteOff { ch, key: held.remove(&(ch, key)).unwrap_or(key) },
+                Msg::NoteOff { ch, key } => Msg::NoteOff { ch, key: held.get_mut(&(ch, key)).filter(|v| !v.is_empty()).map_or(key, |v| v.remove(0)) },
                 Msg::Control { .. } | Msg::Bend { .. } | Msg::Pressure { .. } | Msg::Sysex { .. } => continue, // ignored by the driver anyway
             };
             events.push(Event { msg, ..*e });
@@ -277,6 +279,29 @@ mod tests {
         let m = s.remap_mac(false).events.into_iter().map(|e| e.msg).collect::<Vec<_>>();
         assert!(m.contains(&Msg::NoteOn { ch: 0, key: 48, vel: 90 }) && m.contains(&Msg::NoteOff { ch: 0, key: 48 }) && m.contains(&Msg::Program { ch: 0, prog: 9 }));
         assert!(s.remap_mac(true).events.iter().any(|e| e.msg == Msg::Program { ch: 0, prog: 33 }));
+    }
+
+    /// The same key struck twice on a channel with a program change between: the two note offs release the two notes in turn.
+    #[test]
+    fn mac_remap_pairs_two_notes_of_the_same_key() {
+        let ev = |msg| Event { tick: 0, micros: 0, msg };
+        for (p1, p2) in (2u8..28).flat_map(|a| (2u8..28).map(move |b| (a, b))) {
+            let s = Smf {
+                division: 480,
+                events: vec![
+                    ev(Msg::Program { ch: 0, prog: p1 }),
+                    ev(Msg::NoteOn { ch: 0, key: 60, vel: 90 }),
+                    ev(Msg::Program { ch: 0, prog: p2 }),
+                    ev(Msg::NoteOn { ch: 0, key: 60, vel: 90 }),
+                    ev(Msg::NoteOff { ch: 0, key: 60 }),
+                    ev(Msg::NoteOff { ch: 0, key: 60 }),
+                ],
+                length_micros: 1,
+            };
+            let m = s.remap_mac(false).events;
+            let keys = |on: bool| m.iter().filter_map(|e| match e.msg { Msg::NoteOn { key, .. } if on => Some(key), Msg::NoteOff { key, .. } if !on => Some(key), _ => None }).collect::<Vec<_>>();
+            assert_eq!(keys(true), keys(false), "programs {p1} then {p2}");
+        }
     }
 
     /// The fold: whole octaves only, up to the floor of the path or (higher) one octave under the sample's own pitch; the data

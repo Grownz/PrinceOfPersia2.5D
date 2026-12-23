@@ -25,7 +25,7 @@ pub fn files(img: &[u8]) -> Option<(Vec<File>, std::collections::HashMap<u32, (u
     let (ab_size, ab_start) = (be32(m, 20)? as usize, be16(m, 28)? as usize);
     // fork bytes from up to three extents (start block, count); the extents overflow file is not read
     let read = |ext: &[u8], size: usize| -> Option<Vec<u8>> {
-        let mut out = Vec::with_capacity(size);
+        let mut out = Vec::with_capacity(size.min(vol.len())); // `size` comes from the volume: no gigabyte reserve for a damaged one
         for e in ext.chunks(4) {
             let (s, c) = (be16(e, 0)? as usize, be16(e, 2)? as usize);
             let at = ab_start * 512 + s * ab_size;

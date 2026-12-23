@@ -13,7 +13,8 @@ pub fn shapes(src: &[u8], len: usize) -> Option<Vec<u8>> {
 }
 
 fn run(src: &[u8], len: usize, literal_bit: bool, mtch: impl Fn(u8, u8) -> (usize, usize)) -> Option<Vec<u8>> {
-    let (mut out, mut i) = (Vec::with_capacity(len), 0);
+    // `len` comes from the file: reserve no more than the input can produce (a match of 18 bytes takes 2)
+    let (mut out, mut i) = (Vec::with_capacity(len.min(src.len().saturating_mul(9))), 0);
     while out.len() < len {
         let flags = *src.get(i)?;
         i += 1;
@@ -48,5 +49,8 @@ mod tests {
         assert_eq!(super::shapes(&[0b10, b'b', 0x10, 0x00], 5).unwrap(), b"bbbbb");
         // reading before the start yields zeros
         assert_eq!(super::shapes(&[0b1, 0x00, 0x05], 3).unwrap(), [0, 0, 0]);
+        // a length from a damaged file does not reserve gigabytes
+        assert!(super::shapes(&[0x00], u32::MAX as usize).is_none());
+        assert!(super::csnd(&[], u32::MAX as usize).is_none());
     }
 }

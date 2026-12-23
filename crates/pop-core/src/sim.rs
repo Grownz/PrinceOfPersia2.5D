@@ -35,6 +35,9 @@ pub const SAVE_LEVELS: std::ops::RangeInclusive<usize> = 3..=13;
 /// any value is a possible original run. The demo's fight depends on it (12 of 60 nearby seeds let the demo kid win in
 /// the port; whether the original demo can lose is UNVERIFIED): this one plays the demo to its end in room 24.
 pub(crate) const SEED: u32 = 0x1234_567A;
+/// The original's tables (docs/tiles.md): at 30 trobs `add_trob` stops the game with "Trobs Overflow", at 14 mobs likewise ("Mobs
+/// Overflow", fatal-ness UNVERIFIED). No valid level gets there, so the port drops the entry instead of crashing; a dropped loose
+/// floor would stay marked and never fall.
 const MAX_TROBS: usize = 30;
 const MAX_MOBS: usize = 14;
 /// y_loose_land (ds:2298) and y_something (ds:228E), indexed by row + 1
@@ -1116,7 +1119,13 @@ impl World {
     /// do_knock (0000:95D8): shake every loose floor of a row
     fn do_knock(&mut self, room: u8, row: i32) {
         // the ceiling of the top row is the bottom row of the room above (the original's get_tile follows the link)
-        let (room, row) = if row < 0 && (1..=24).contains(&room) { (self.level.links[room as usize - 1][2], ROWS as i32 - 1) } else { (room, row) };
+        // and a landing that still counts as row 3 (the room change comes after the knock) shakes row 0 of the room below: by symmetry,
+        // UNVERIFIED against the original (docs/tiles.md only has the row above)
+        let (room, row) = match row {
+            r if r < 0 && (1..=24).contains(&room) => (self.level.links[room as usize - 1][2], ROWS as i32 - 1),
+            r if r == ROWS as i32 && (1..=24).contains(&room) =>(self.level.links[room as usize - 1][3], r - ROWS as i32),
+            _ => (room, row),
+        };
         if !(0..ROWS as i32).contains(&row) || !(1..=24).contains(&room) {
             return;
         }
@@ -1364,5 +1373,26 @@ mod tests {
         w.set_mod(above, 25, 0);
         w.do_knock(room, -1);
         assert_eq!(w.modifier(above, 25), 0x80);
+    }
+
+    #[test]
+    fn knock_below_the_bottom_row_shakes_row_0_of_the_room_below() {
+        if crate::no_game_data() { return; }
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Original_data/");
+        let exe = Exe::open(format!("{dir}PRINCE.EXE")).unwrap();
+        let frames = exe.kid_frames();
+        let data = Arc::new(Data { exe, frames, sizes: vec![(0, 0); 220], gframes: vec![], gsizes: vec![] });
+        let lv = crate::dat::Dat::open(format!("{dir}LEVELS.DAT")).unwrap();
+        let level = Level::parse(lv.get(2002).unwrap()).unwrap();
+        let mut w = World::new(data, level, 2);
+        let (room, below) = (1..=24u8).find_map(|r| Some((r, w.level.links[r as usize - 1][3])).filter(|x| x.1 != 0)).unwrap();
+        w.set_tile(below, 5, Tile::LooseFloor); // row 0, column 5
+        w.set_mod(below, 5, 0);
+        w.do_knock(room, 3);
+        assert_eq!(w.modifier(below, 5), 0x80);
+        w.set_tile(below, 15, Tile::LooseFloor); // row 1, column 5
+        w.set_mod(below, 15, 0);
+        w.do_knock(room, 4); // further than one row below: nothing
+        assert_eq!(w.modifier(below, 15), 0);
     }
 }

@@ -18,6 +18,25 @@ pub(crate) fn be32(b: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_be_bytes([*b.get(o)?, *b.get(o + 1)?, *b.get(o + 2)?, *b.get(o + 3)?]))
 }
 
+/// The A5 world is 27112 bytes; a file that unpacks to more than this limit is damaged (every zero word in DATA may add up to 65535).
+const MAX_GLOBALS: usize = 1 << 20;
+
+/// DATA with the runs of zeros from ZERO put back: after every zero word ZERO gives the number of further zero bytes.
+fn unzero(d: &[u8], z: &[u8]) -> Option<Vec<u8>> {
+    let (mut out, mut zi) = (Vec::with_capacity(32768), 0);
+    for w in d.chunks(2) {
+        out.extend_from_slice(w);
+        if w == [0, 0] {
+            out.resize(out.len() + be16(z, zi)? as usize, 0);
+            zi += 2;
+        }
+        if out.len() > MAX_GLOBALS {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 fn bad(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
 }
@@ -175,16 +194,7 @@ impl Mac {
     /// The application's DATA 0 with the runs of zeros from ZERO 0 put back (CODE 1's start-up loop copies DATA word by word;
     /// after every zero word ZERO gives the number of further zero bytes): the A5 world, A5 = its end.
     pub fn globals(&self) -> Option<Vec<u8>> {
-        let (d, z) = (self.app.get(b"DATA", 0)?, self.app.get(b"ZERO", 0)?);
-        let (mut out, mut zi) = (Vec::with_capacity(32768), 0);
-        for w in d.chunks(2) {
-            out.extend_from_slice(w);
-            if w == [0, 0] {
-                out.resize(out.len() + be16(z, zi)? as usize, 0);
-                zi += 2;
-            }
-        }
-        Some(out)
+        unzero(self.app.get(b"DATA", 0)?, self.app.get(b"ZERO", 0)?)
     }
 
     /// A PRINCE.EXE-shaped image with the tables the engine reads (exe.rs), taken from the Mac globals: kid / guard /
@@ -535,3 +545,17 @@ pub fn find_image(dir: &Path) -> Option<std::path::PathBuf> {
 pub(crate) mod tests;
 #[cfg(test)]
 mod audit;
+
+#[cfg(test)]
+mod unzero_tests {
+    use super::unzero;
+
+    #[test]
+    fn zero_runs_are_put_back_and_a_damaged_file_is_refused() {
+        assert_eq!(unzero(&[1, 2, 0, 0, 3, 4], &[0, 2]).unwrap(), [1, 2, 0, 0, 0, 0, 3, 4]);
+        assert!(unzero(&[0, 0], &[]).is_none(), "ZERO ends early");
+        // 100 000 zero words each asking for 65 535 more bytes would be about 13 GB: refused at 1 MiB
+        let (d, z) = (vec![0u8; 200_000], [0xFFu8; 200_000]);
+        assert!(unzero(&d, &z).is_none());
+    }
+}

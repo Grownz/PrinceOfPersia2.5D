@@ -6,9 +6,10 @@ use std::sync::OnceLock;
 
 static MOUNT: OnceLock<(String, BTreeMap<String, Vec<u8>>)> = OnceLock::new();
 
-/// Mounts `files` (upper-case file names) under the folder `dir` for the rest of the process (once; later calls are ignored).
-pub fn mount(dir: &str, files: BTreeMap<String, Vec<u8>>) {
-    let _ = MOUNT.set((norm(dir), files));
+/// Mounts `files` (upper-case file names) under the folder `dir` for the rest of the process. Once: a later call changes nothing and
+/// returns false.
+pub fn mount(dir: &str, files: BTreeMap<String, Vec<u8>>) -> bool {
+    MOUNT.set((norm(dir), files)).is_ok()
 }
 
 /// The mounted folder name, if any.
