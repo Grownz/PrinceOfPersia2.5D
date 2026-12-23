@@ -611,7 +611,9 @@ pub fn menu_action(mut ui: ResMut<MenuUi>, mut g: ResMut<Game>, a: Res<KidAssets
         }
         Action::Download(i) => crate::menu::dl_start(i),
         Action::Releases => {
-            let _ = std::process::Command::new("explorer.exe").arg(crate::update::RELEASES).spawn(); // the default browser
+            // the default browser; explorer.exe by its full path (a bare name is searched in the exe's folder first)
+            let explorer = std::env::var_os("SystemRoot").map_or_else(|| std::path::PathBuf::from(r"C:\Windows"), std::path::PathBuf::from).join("explorer.exe");
+            let _ = std::process::Command::new(explorer).arg(crate::update::RELEASES).spawn();
         }
         Action::Close | Action::Changed(_) | Action::Deleted(_) => {}
     }

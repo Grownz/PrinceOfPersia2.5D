@@ -25,6 +25,9 @@ foreach ($b in $blocks) {
     $name = Split-Path -Leaf $path
     if ($b -match '(?m)^locked') { "keep ${name}: locked"; continue }
     if (git -C $path status --porcelain) { "keep ${name}: uncommitted changes"; continue }
+    # ignored files other than the build output (game data, soundfonts, settings, saves copied in by hand) are not in git: never delete them
+    $kept = git -C $path status --porcelain --ignored | Where-Object { $_ -match '^!! ' -and $_ -notmatch '^!! target/' }
+    if ($kept) { "keep ${name}: ignored files that are not build output ($(($kept | Select-Object -First 3) -join ', '))"; continue }
     git merge-base --is-ancestor "$(git -C $path rev-parse HEAD)" HEAD 2>$null
     if ($LASTEXITCODE -ne 0) { "keep ${name}: has commits that are not in HEAD"; continue }
     # shortcut: the age is the newer of the folder and its index; an agent that only edits files deep inside for hours is not seen
@@ -34,7 +37,7 @@ foreach ($b in $blocks) {
     if (Test-Path $index) { $last = [datetime][Math]::Max($last.Ticks, (Get-Item $index).LastWriteTime.Ticks) }
     if (((Get-Date) - $last).TotalHours -lt $MinAgeHours) { "keep ${name}: used in the last $MinAgeHours h"; continue }
     if ($DryRun) { "would remove worktree $name" } else {
-        git worktree remove --force $path   # clean and merged (checked above); --force only for the ignored files (target/)
+        git worktree remove --force $path   # clean and merged (checked above); --force only for the ignored build output (target/)
         if ($branch) { git branch -d $branch 2>$null | Out-Null }
         if (Test-Path $path) { Remove-Item -Recurse -Force $path }
         "removed worktree $name"

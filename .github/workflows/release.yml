@@ -4,16 +4,20 @@ name: Release
 # (tools/package.ps1), push main and run `gh release create vX --target <commit> dist/PrinceOfPersia-x64.zip` (that creates the tag; see
 # docs/DEVELOPING.md), then this workflow only checks and stops. Without a local zip it builds one (about 10 minutes with the cache that
 # release-cache.yml keeps on main).
+# The build job runs third-party actions and holds no write token; the publish job holds it and runs nothing but the official
+# checkout and download-artifact (all actions are pinned to commits; update them by hand: see the version in each comment).
 on:
   push:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: windows-latest
+    outputs:
+      have: ${{ steps.have.outputs.have }}
     steps:
       - name: Does the release already carry the zip?
         id: have
@@ -23,12 +27,16 @@ jobs:
           $n = gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" --json assets --jq '[.assets[].name | select(. == "PrinceOfPersia-x64.zip")] | length' 2>$null
           "have=$(if ($n -eq '1') { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
           "zip already on the release: $n"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.have.outputs.have != 'true'
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-24
         if: steps.have.outputs.have != 'true'
+        with:
+          toolchain: stable
       # the release cache is written by release-cache.yml on main (tags cannot read each other's caches, only the default branch's)
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.have.outputs.have != 'true'
         with:
           shared-key: release
@@ -36,8 +44,28 @@ jobs:
       - name: Package (exe + README only, never game data; the tests ran in CI)
         if: steps.have.outputs.have != 'true'
         run: pwsh tools/package.ps1 -SkipTests
-      - name: Publish release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.have.outputs.have != 'true'
+        with:
+          name: release-zip
+          path: dist/PrinceOfPersia-x64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.have != 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-zip
+          path: dist
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

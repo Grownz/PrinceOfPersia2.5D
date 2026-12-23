@@ -16,6 +16,8 @@ pub struct Font {
     pub url: &'static str,
     /// expected size of the download (sanity check; from the server's Content-Length, 2026-11)
     pub bytes: u64,
+    /// SHA-256 of the download (lower-case hex), computed once from the file as served on 2026-12-24; a changed file is refused
+    pub sha256: &'static str,
     /// file name of the SF2 next to the exe's `soundfonts/` folder
     pub file: &'static str,
     /// licence text of the source, saved next to the font (MuseScore: direct file; FluidR3: inside the .deb)
@@ -31,6 +33,7 @@ pub const FONTS: [Font; 2] = [
         name: "MuseScore_General",
         url: "https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf2",
         bytes: 215_614_036,
+        sha256: "ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3",
         file: "MuseScore_General.sf2",
         licence_url: Some("https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General_License.md"),
         licence_file: "MuseScore_General_LICENSE.md",
@@ -41,6 +44,7 @@ pub const FONTS: [Font; 2] = [
         name: "FluidR3_GM",
         url: "https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-6_all.deb",
         bytes: 119_613_032,
+        sha256: "9965fbcc6acee17d6f72b685d28c7f968ec64eba14645445b476d5c6cc2eee4c",
         file: "FluidR3_GM.sf2",
         licence_url: None,
         licence_file: "FluidR3_GM_COPYRIGHT.txt",
@@ -234,6 +238,12 @@ pub(crate) fn curl(url: &str, to: &std::path::Path) -> Command {
     c
 }
 
+/// SHA-256 of a file as lower-case hex, through Windows' certutil.
+pub(crate) fn sha256(path: &std::path::Path) -> Result<String, String> {
+    let out = cmd("certutil.exe").stdout(Stdio::piped()).arg("-hashfile").arg(path).arg("SHA256").output().map_err(|e| format!("cannot run certutil.exe: {e}"))?;
+    Ok(String::from_utf8_lossy(&out.stdout).lines().nth(1).unwrap_or("").replace(' ', "").to_lowercase())
+}
+
 fn download(i: usize) -> Result<(), String> {
     let f = &FONTS[i];
     let d = dir();
@@ -261,6 +271,10 @@ fn download(i: usize) -> Result<(), String> {
     if std::fs::metadata(&part).map_or(0, |m| m.len()) != f.bytes {
         let _ = std::fs::remove_file(&part);
         return Err("unexpected file size (the source changed?)".into());
+    }
+    if sha256(&part)? != f.sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err("the download does not match the expected checksum (the source changed?)".into());
     }
     if let Some(url) = f.licence_url {
         run(&mut curl(url, &d.join(f.licence_file)), &CANCEL[i])?;
@@ -338,6 +352,15 @@ pub fn debug_set(i: usize, s: Status) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sha256_of_a_file_is_the_known_hash() {
+        let f = std::env::temp_dir().join(format!("pop_sha_{}.bin", std::process::id()));
+        std::fs::write(&f, b"abc").unwrap();
+        assert_eq!(sha256(&f).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let _ = std::fs::remove_file(&f);
+        assert!(FONTS.iter().all(|f| f.sha256.len() == 64 && f.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())));
+    }
 
     #[test]
     fn cancel_and_delete_transitions() {

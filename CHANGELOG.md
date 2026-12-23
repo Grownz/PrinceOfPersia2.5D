@@ -12,6 +12,11 @@ The original game data is never part of the repository or a release; see `docs/P
 - The pause menu no longer opens while a level exit is pending (Restart or Quit to title would have been ignored and the level would have advanced).
 - A LEVELS.DAT that is present but unusable (partial copy, wrong version) opens the game-data window with the reason instead of crashing at start.
 - Packaged README: Macintosh data folder, the title screen's B / Start, all sound sets.
+- The self-update only offers a release whose asset carries GitHub's SHA-256 (the size from the same answer proves nothing), and it copies the other files before it swaps the exe: a file it cannot write now stops the update with a message, with the old exe still in place.
+- The soundfont downloads are checked against a fixed SHA-256 as well as their size.
+- The release workflow builds with a read-only token and publishes in a separate job; all actions are pinned to commits and CI has `contents: read` only.
+- `tools/hygiene.ps1` keeps a worktree that holds ignored files other than the build output (game data, soundfonts, settings).
+- "Releases" in the update window opens explorer.exe by its full path.
 
 ## [0.7.8] - 2026-12-05
 

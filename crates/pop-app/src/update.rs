@@ -30,7 +30,7 @@ pub struct Offer {
     pub tag: String,
     url: String,
     bytes: u64,
-    sha256: Option<String>,
+    sha256: String,
     /// the notes of every release newer than this build, newest first (plain text; moved into `Notes` when the window opens)
     notes: String,
 }
@@ -100,7 +100,9 @@ fn parse_offer(releases_json: &str, have: &str) -> Option<Offer> {
         return None;
     }
     let notes = newer.iter().map(|(_, r)| format!("Version {}\n{}", r["tag_name"].as_str().unwrap_or("?").trim_start_matches('v'), plain(r["body"].as_str().unwrap_or("")))).collect::<Vec<_>>().join("\n\n");
-    Some(Offer { tag: tag.into(), url, bytes: a["size"].as_u64()?, sha256: a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase), notes })
+    // no checksum from GitHub, no offer: size alone (from the same answer) proves nothing
+    let sha256 = a["digest"].as_str()?.strip_prefix("sha256:")?.to_lowercase();
+    Some(Offer { tag: tag.into(), url, bytes: a["size"].as_u64()?, sha256, notes })
 }
 
 fn exe_path() -> Option<PathBuf> {
@@ -116,7 +118,7 @@ pub fn check(update_check: bool) -> Option<Offer> {
     }
     // screenshot hook: POP_UPDATE_FAKE=1 shows an offer without the network
     if std::env::var("POP_UPDATE_FAKE").is_ok_and(|v| v == "1") {
-        return Some(Offer { tag: "v9.9.9".into(), url: String::new(), bytes: 1, sha256: None, notes: String::new() });
+        return Some(Offer { tag: "v9.9.9".into(), url: String::new(), bytes: 1, sha256: String::new(), notes: String::new() });
     }
     let tmp = std::env::temp_dir().join("pop_latest_release.json");
     let _ = std::fs::remove_file(&tmp);
@@ -176,12 +178,8 @@ fn fetch(o: &Offer, part: &Path, tmp: &Path, exe: &Path, dir: &Path) -> Result<(
     if std::fs::metadata(part).map_or(0, |m| m.len()) != o.bytes {
         return Err("unexpected file size".into());
     }
-    if let Some(want) = &o.sha256 {
-        let out = crate::soundfont::cmd("certutil.exe").stdout(std::process::Stdio::piped()).arg("-hashfile").arg(part).arg("SHA256").output().map_err(|e| format!("cannot run certutil.exe: {e}"))?;
-        let got = String::from_utf8_lossy(&out.stdout).lines().nth(1).unwrap_or("").replace(' ', "").to_lowercase();
-        if &got != want {
-            return Err("the download does not match GitHub's checksum".into());
-        }
+    if crate::soundfont::sha256(part)? != o.sha256 {
+        return Err("the download does not match GitHub's checksum".into());
     }
     set(Status::Busy { phase: "installing", done: 0, total: 0 });
     let _ = std::fs::remove_dir_all(tmp);
@@ -190,6 +188,22 @@ fn fetch(o: &Offer, part: &Path, tmp: &Path, exe: &Path, dir: &Path) -> Result<(
     tar.arg("-xf").arg(part).arg("-C").arg(tmp);
     run(&mut tar, &CANCEL)?;
     let src = find_exe_dir(tmp).ok_or("the release has no PrinceOfPersia.exe")?;
+    // the other files first, next to their targets as `.new`: when one cannot be copied (a file the virus scanner holds) nothing has changed yet
+    let mut staged = vec![];
+    for e in std::fs::read_dir(&src).map_err(|e| e.to_string())?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if e.path().is_file() && !name.eq_ignore_ascii_case(EXE) && !KEEP.iter().any(|k| k.eq_ignore_ascii_case(&name)) {
+            let stage = dir.join(format!("{name}.new"));
+            if let Err(err) = std::fs::copy(e.path(), &stage) {
+                for (s, _) in &staged {
+                    let _ = std::fs::remove_file(s);
+                }
+                let _ = std::fs::remove_file(&stage);
+                return Err(format!("cannot write {name}: {err}"));
+            }
+            staged.push((stage, dir.join(&name)));
+        }
+    }
     // point of no return: from here on no cancel
     let old = old_exe(exe);
     let _ = std::fs::remove_file(&old);
@@ -199,11 +213,10 @@ fn fetch(o: &Offer, part: &Path, tmp: &Path, exe: &Path, dir: &Path) -> Result<(
         let _ = std::fs::rename(&old, exe); // put the old one back
         return Err(format!("cannot write the new exe: {e}"));
     }
-    for e in std::fs::read_dir(&src).map_err(|e| e.to_string())?.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if e.path().is_file() && !name.eq_ignore_ascii_case(EXE) && !KEEP.iter().any(|k| k.eq_ignore_ascii_case(&name)) {
-            let _ = std::fs::copy(e.path(), dir.join(&name));
-        }
+    // shortcut: a rename failing here leaves the new exe in place with some old files (reported, not rolled back); a failure after a
+    // successful copy is rare, upgrade when it shows up in pop.log
+    for (stage, to) in staged {
+        std::fs::rename(&stage, &to).map_err(|e| format!("cannot replace {}: {e}", to.display()))?;
     }
     Ok(())
 }
@@ -440,7 +453,9 @@ mod tests {
     fn offer_only_for_a_newer_release_with_the_zip() {
         let j = |tag: &str, name: &str| format!(r#"[{{"tag_name":"{tag}","body":"","assets":[{{"name":"{name}","size":10,"browser_download_url":"https://github.com/x/y.zip","digest":"sha256:ABC"}}]}}]"#);
         let o = parse_offer(&j("v0.6.1", ASSET), "0.6.0").unwrap();
-        assert_eq!((o.bytes, o.sha256.as_deref()), (10, Some("abc")));
+        assert_eq!((o.bytes, o.sha256.as_str()), (10, "abc"));
+        let no_digest = j("v0.6.1", ASSET).replace(r#","digest":"sha256:ABC""#, "");
+        assert!(parse_offer(&no_digest, "0.6.0").is_none(), "no checksum, no offer");
         assert!(parse_offer(&j("v0.6.0", ASSET), "0.6.0").is_none(), "same version");
         assert!(parse_offer(&j("v0.5.9", ASSET), "0.6.0").is_none(), "older");
         assert!(parse_offer(&j("v0.7.0", "other.zip"), "0.6.0").is_none(), "no zip");
@@ -451,7 +466,7 @@ mod tests {
     /// The changelog holds every release since the build, newest first; drafts, prereleases and older releases stay out.
     #[test]
     fn the_changelog_covers_the_releases_since_this_build() {
-        let r = |tag: &str, body: &str, extra: &str| format!(r#"{{"tag_name":"{tag}","body":"{body}"{extra},"assets":[{{"name":"{ASSET}","size":1,"browser_download_url":"https://github.com/x/y.zip"}}]}}"#);
+        let r = |tag: &str, body: &str, extra: &str| format!(r#"{{"tag_name":"{tag}","body":"{body}"{extra},"assets":[{{"name":"{ASSET}","size":1,"browser_download_url":"https://github.com/x/y.zip","digest":"sha256:abc"}}]}}"#);
         let json = format!("[{},{},{},{},{}]", r("v0.6.17", "### Added\\n- **New** `thing`", ""), r("v0.6.16", "### Fixed\\n- old fix", ""), r("v0.7.0-rc1", "rc", r#","prerelease":true"#), r("v0.6.15", "ancient", ""), r("v0.6.18", "draft", r#","draft":true"#));
         let o = parse_offer(&json, "0.6.15").unwrap();
         assert_eq!(o.tag, "v0.6.17");
@@ -460,7 +475,7 @@ mod tests {
 
     #[test]
     fn the_toggle_is_the_last_button() {
-        let o = Status::Offer(Offer { tag: "v1.0.0".into(), url: String::new(), bytes: 1, sha256: None, notes: String::new() });
+        let o = Status::Offer(Offer { tag: "v1.0.0".into(), url: String::new(), bytes: 1, sha256: String::new(), notes: String::new() });
         assert_eq!(shape(&o, None).2, vec!["Yes (Y)", "No (N)"]);
         assert_eq!(shape(&o, Some(false)).2, vec!["Yes (Y)", "No (N)", "Changelog (C)"]);
         assert_eq!(shape(&Status::Busy { phase: "downloading", done: 0, total: 1 }, Some(true)).2, vec!["Cancel (Esc)", "Hide changelog (C)"]);
