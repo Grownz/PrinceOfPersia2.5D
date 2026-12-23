@@ -127,6 +127,22 @@ pub struct Flow {
     hof_new: Option<usize>,
     /// the name of `hof_new` is being typed
     typing: bool,
+    /// the action that waits for its second press (`confirmed`) and the time of the first
+    confirm: Option<(&'static str, f64)>,
+}
+
+/// Seconds the second press of a guarded action may take.
+const CONFIRM_SECS: f64 = 2.0;
+
+/// Two-press guard for actions that throw the level's unsaved progress away: true on the second press of `what` within
+/// `CONFIRM_SECS` (`now` in real seconds, the world is frozen in the menu), otherwise it arms the guard and returns false.
+fn confirmed(confirm: &mut Option<(&'static str, f64)>, now: f64, what: &'static str) -> bool {
+    if confirm.is_some_and(|(w, t)| w == what && now - t <= CONFIRM_SECS) {
+        *confirm = None;
+        return true;
+    }
+    *confirm = Some((what, now));
+    false
 }
 
 impl Flow {
@@ -430,10 +446,10 @@ fn ctrl(k: &ButtonInput<KeyCode>) -> bool {
     k.pressed(KeyCode::ControlLeft) || k.pressed(KeyCode::ControlRight)
 }
 
-/// A key that starts the game (modifiers alone and the debug toggle do not).
+/// A key that starts the game (modifiers alone, the function keys and the sound keys that work in every state do not).
 pub fn any_key(k: &ButtonInput<KeyCode>) -> bool {
     use KeyCode::*;
-    k.get_just_pressed().any(|c| !matches!(c, ControlLeft | ControlRight | AltLeft | AltRight | SuperLeft | SuperRight | F3 | KeyL))
+    k.get_just_pressed().any(|c| !matches!(c, ControlLeft | ControlRight | AltLeft | AltRight | ShiftLeft | ShiftRight | SuperLeft | SuperRight | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 | F11 | F12 | KeyL | KeyM | Minus | Equal | NumpadAdd | NumpadSubtract))
         || (k.just_pressed(KeyL) && !ctrl(k))
 }
 
@@ -560,14 +576,18 @@ fn draw_pic(f: &mut Flow, imgs: &mut Assets<Image>) -> Option<()> {
 
 /// The menus' game actions (menu_ui.rs reads the keys; pausing and resuming happen there).
 #[allow(clippy::too_many_arguments)]
-pub fn menu_action(mut ui: ResMut<MenuUi>, mut g: ResMut<Game>, a: Res<KidAssets>, mut cut: ResMut<Cut>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>) {
+pub fn menu_action(mut ui: ResMut<MenuUi>, mut g: ResMut<Game>, a: Res<KidAssets>, mut cut: ResMut<Cut>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>, mut f: ResMut<Flow>, time: Res<Time>) {
     let Some(act) = ui.action.take() else { return };
+    // in a level the menu's Load and Quit game throw away what was played since the last save: they need a second go
+    let guarded = ui.menu.as_ref().is_some_and(|m| m.ctx == crate::menu::Ctx::Pause) && !g.world.demo;
+    let now = time.elapsed_secs_f64();
     match act {
         Action::Start => {
             ui.menu = None;
             begin(&mut g, &a, &mut cut, &mut next, Progress::new_game(1), true, true);
         }
         Action::Load => match load_game() {
+            Some(_) if guarded && !confirmed(&mut f.confirm, now, "load") => ui.note = "SELECT LOAD AGAIN TO LOAD".into(),
             Some(p) => {
                 ui.menu = None;
                 begin(&mut g, &a, &mut cut, &mut next, p, true, true);
@@ -585,6 +605,7 @@ pub fn menu_action(mut ui: ResMut<MenuUi>, mut g: ResMut<Game>, a: Res<KidAssets
             ui.menu = None;
             next.set(Screen::Playing);
         }
+        Action::Quit if guarded && !confirmed(&mut f.confirm, now, "quit") => ui.note = "SELECT QUIT AGAIN TO QUIT".into(),
         Action::Quit => {
             exit.write(AppExit::Success);
         }
@@ -628,16 +649,17 @@ pub fn name_entry(mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>
 
 /// Playing: save (Ctrl+G), the demo's keys, and the world's exit (restart, next level, title, the end).
 #[allow(clippy::too_many_arguments)]
-pub fn playing(k: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut g: ResMut<Game>, a: Res<KidAssets>, mut f: ResMut<Flow>, mut cut: ResMut<Cut>, mut next: ResMut<NextState<Screen>>, audio: Res<AudioState>, mut hof: ResMut<Hof>) {
+pub fn playing(k: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut g: ResMut<Game>, a: Res<KidAssets>, mut f: ResMut<Flow>, mut cut: ResMut<Cut>, mut next: ResMut<NextState<Screen>>, audio: Res<AudioState>, mut hof: ResMut<Hof>, time: Res<Time>) {
     if ctrl(&k) && k.just_pressed(KeyCode::KeyG) && g.world.exit.is_none() {
         // Ctrl+G: only on levels 3..13 (display time of the message UNVERIFIED)
         g.banner = (24, if pop_core::sim::SAVE_LEVELS.contains(&g.level) && !g.world.demo { save_game(&g).into() } else { "SAVING WORKS IN LEVELS 3-13".into() });
     } else if ctrl(&k) && k.just_pressed(KeyCode::KeyG) {
         g.banner = (24, "SAVING WORKS IN LEVELS 3-13".into()); // exit pending: no save, but say so
     }
-    // Ctrl+L in a level loads the level-start save like the pause menu's Load (no confirmation, as Restart has none)
+    // Ctrl+L in a level loads the level-start save like the pause menu's Load; it throws the level's progress away, so it takes a second press
     if !g.world.demo && g.world.exit.is_none() && ctrl(&k) && k.just_pressed(KeyCode::KeyL) {
         match load_game() {
+            Some(_) if !confirmed(&mut f.confirm, time.elapsed_secs_f64(), "load") => g.banner = (24, "CTRL+L AGAIN TO LOAD".into()),
             Some(p) => return begin(&mut g, &a, &mut cut, &mut next, p, true, true),
             None => g.banner = (24, "NO SAVED GAME".into()),
         }
@@ -921,6 +943,26 @@ mod tests {
         let dir = img.to_string_lossy().into_owned();
         pop_core::vfs::mount(&dir, pop_core::mac::Mac::open(&img).unwrap().files());
         check(&crate::kid::KidAssets::load(&dir), bevy::math::Vec2::new(8.0, 7.5));
+    }
+
+    #[test]
+    fn a_guarded_action_needs_a_second_press_within_two_seconds() {
+        let mut c = None;
+        assert!(!super::confirmed(&mut c, 10.0, "load"), "the first press only arms it");
+        assert!(super::confirmed(&mut c, 11.5, "load"), "the second within 2 s goes");
+        assert!(!super::confirmed(&mut c, 11.6, "load"), "and it is spent");
+        assert!(!super::confirmed(&mut c, 20.0, "load") && !super::confirmed(&mut c, 22.5, "load"), "too late: armed again");
+        assert!(!super::confirmed(&mut c, 30.0, "load") && !super::confirmed(&mut c, 30.5, "quit"), "another action does not confirm it");
+    }
+
+    #[test]
+    fn the_keys_that_work_in_every_state_do_not_start_the_game_from_the_demo() {
+        use bevy::prelude::*;
+        for (key, starts) in [(KeyCode::F11, false), (KeyCode::F5, false), (KeyCode::KeyM, false), (KeyCode::Minus, false), (KeyCode::ShiftLeft, false), (KeyCode::ControlLeft, false), (KeyCode::KeyA, true), (KeyCode::Space, true), (KeyCode::ArrowUp, true)] {
+            let mut k = ButtonInput::<KeyCode>::default();
+            k.press(key);
+            assert_eq!(super::any_key(&k), starts, "{key:?}");
+        }
     }
 
     #[test]

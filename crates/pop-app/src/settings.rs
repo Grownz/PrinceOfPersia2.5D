@@ -317,17 +317,28 @@ impl Settings {
 
     /// The file next to the exe, or the defaults (written out on first run so the user can edit them).
     pub fn load() -> Self {
-        match std::fs::read_to_string(Self::path()) {
+        Self::load_from(&Self::path())
+    }
+
+    fn load_from(path: &std::path::Path) -> Self {
+        match std::fs::read_to_string(path) {
             Ok(t) => {
                 if !matches!(serde_json::from_str(&t), Ok(serde_json::Value::Object(_))) {
                     // the next save() would overwrite it: keep a copy (best effort)
-                    let _ = std::fs::write(Self::path().with_extension("json.bad"), &t);
+                    let _ = std::fs::write(path.with_extension("json.bad"), &t);
                 }
                 Self::parse(&t)
             }
+            // there is a file but it cannot be read (UTF-16 from an editor, a wrong byte): keep it, use the defaults, write nothing
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                let _ = std::fs::copy(path, path.with_extension("json.bad"));
+                Settings::default()
+            }
             Err(_) => {
                 let s = Settings { first_run: true, ..Settings::default() };
-                s.save();
+                if let Err(e) = crate::flow::write_atomic(path, &s.to_json()) {
+                    warn!("cannot write settings.json: {e}");
+                }
                 s
             }
         }
@@ -439,6 +450,24 @@ pub fn key_code(name: &str) -> Option<KeyCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unreadable_settings_file_is_kept_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("pop_settings_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        // UTF-16 with a BOM, as PowerShell 5.1 writes it: not valid UTF-8
+        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain(r#"{"volume": 0.2}"#.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        std::fs::write(&f, &utf16).unwrap();
+        let s = Settings::load_from(&f);
+        assert!(!s.first_run, "not a first run: the user has a file");
+        assert_eq!(std::fs::read(&f).unwrap(), utf16, "the file is untouched");
+        assert_eq!(std::fs::read(f.with_extension("json.bad")).unwrap(), utf16, "and a copy is kept");
+        // no file at all: defaults, written out, first run
+        let g = dir.join("none.json");
+        assert!(Settings::load_from(&g).first_run && g.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn oom_in_the_log_lowers_the_settings_once() {

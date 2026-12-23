@@ -72,9 +72,22 @@ impl Hof {
     }
 
     pub fn load() -> Hof {
-        let Ok(t) = std::fs::read_to_string(Self::path()) else { return Hof::default() };
+        Self::load_from(&Self::path())
+    }
+
+    fn load_from(path: &std::path::Path) -> Hof {
+        let t = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                // a file that exists but cannot be read (UTF-16, a wrong byte): keep a copy, the next save would overwrite it
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    let _ = std::fs::copy(path, path.with_extension("HOF.bad"));
+                }
+                return Hof::default();
+            }
+        };
         if !matches!(serde_json::from_str(&t), Ok(serde_json::Value::Object(_))) {
-            let _ = std::fs::write(Self::path().with_extension("HOF.bad"), &t); // the next save would overwrite it (best effort)
+            let _ = std::fs::write(path.with_extension("HOF.bad"), &t); // the next save would overwrite it (best effort)
         }
         Hof::parse(&t)
     }
@@ -94,6 +107,19 @@ pub fn clip(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unreadable_hall_of_fame_is_kept() {
+        let dir = std::env::temp_dir().join(format!("pop_hof_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("PRINCE.HOF");
+        let bad = vec![0xFF, 0xFE, 0x00, 0xD8]; // not UTF-8
+        std::fs::write(&f, &bad).unwrap();
+        assert!(Hof::load_from(&f).entries.is_empty());
+        assert_eq!(std::fs::read(f.with_extension("HOF.bad")).unwrap(), bad);
+        assert!(Hof::load_from(&dir.join("none.HOF")).entries.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn hof(times: &[(i32, i32)]) -> Hof {
         Hof { entries: times.iter().enumerate().map(|(i, &(m, t))| Entry { name: format!("N{i}"), rem_min: m, rem_tick: t }).collect() }

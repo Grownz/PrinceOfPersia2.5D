@@ -49,7 +49,7 @@ asks once which to use (changeable in Settings > Graphics > Original data). The 
 | Move | Arrow keys (up = jump, down = crouch) |
 | Action | Shift: grab a ledge, careful step, drink, strike |
 | Pause and menu | Esc or P |
-| Save / load | Ctrl+G (levels 3 to 13) / Ctrl+L on the title screen |
+| Save / load | Ctrl+G (levels 3 to 13) / Ctrl+L (title screen, demo, or in a level: press twice) |
 | Restart level | Ctrl+A |
 | Look | F5 classic / enhanced, F6 sprite / 3D figures, F11 fullscreen |
 | Sound | M mute, - and = volume |

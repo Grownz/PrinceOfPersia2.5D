@@ -5,6 +5,14 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+### Fixed
+- A `settings.json` or `PRINCE.HOF` that exists but cannot be read (for example saved as UTF-16 by an editor) is no longer overwritten with the defaults: a copy is kept as `.bad` and the file stays as it is.
+- Ctrl+L during a level and the pause menu's Load and Quit game now need a second press within 2 seconds (they throw away what was played since the last save); the controls text says so.
+- Keys that work in every state (F1-F12, M, - / =, Shift) no longer end the demo and start a new game.
+- The pause menu no longer opens while a level exit is pending (Restart or Quit to title would have been ignored and the level would have advanced).
+- A LEVELS.DAT that is present but unusable (partial copy, wrong version) opens the game-data window with the reason instead of crashing at start.
+- Packaged README: Macintosh data folder, the title screen's B / Start, all sound sets.
+
 ## [0.7.8] - 2026-12-05
 
 Thanks again to [chrisff1989](https://www.reddit.com/user/chrisff1989/) for the [second bug report](https://www.reddit.com/r/PrinceOfPersia/comments/1y7oe4e/comment/19tiu6hkbz2hx/)! Where this release stands on each point:

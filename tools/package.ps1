@@ -35,29 +35,31 @@ This package contains only the remake's own program. The original game data is
 copyrighted and is NOT included. You need your own copy of the DOS game
 Prince of Persia (1990). Copy its files (LEVELS.DAT, PRINCE.EXE, KID.DAT,
 GUARD*.DAT, PRINCE.DAT, TITLE.DAT, the sound .DAT files, ...) into a folder
-named Original_data next to PrinceOfPersia.exe.
+named Original_data next to PrinceOfPersia.exe. The disk image of your own
+Macintosh copy works as well (a folder named Original_data_mac, or POP_MAC_IMG).
 
 The game looks for the data in this order:
   1. the folder in the environment variable POP_DATA
   2. Original_data next to PrinceOfPersia.exe
   3. Original_data in the current folder
   4. "data_path" in settings.json
+  5. the Macintosh disk image (Original_data_mac next to the exe or in the current folder, POP_MAC_IMG)
 If nothing is found, the window explains what is missing.
 
 CONTROLS
   Arrow keys      move (up = jump, down = crouch)
   Shift           action: grab, careful step, drink, strike; hold after death to restart
   Esc / P         pause            Ctrl+A   restart level
-  Ctrl+G          save (levels 3-13)   Ctrl+L   load (title screen)
+  Ctrl+G          save (levels 3-13)   Ctrl+L   load (in a level: press twice)
   M               mute             - / =    volume
   F11             fullscreen       F3       debug text
 Controller (Controls > Controller picks the layout; default Modern): stick / d-pad =
 left, right, jump; A = jump, B = crouch, X = action / strike, Y = parry, RB / RT = hold to
-grab, Start = pause, Back = restart level, any button starts the game.
+grab, Start = pause, Back = restart level; on the title screen B or Start starts the game.
 
 SETTINGS
 settings.json (created next to the exe on the first run): window mode and size,
-volume, mute, sound ("synth" or "original"), key bindings for the kid's keys,
+volume, mute, sound ("synth", "original", "adlib", "soundfont" or "mac"), key bindings for the kid's keys,
 data path. Errors are written to pop.log next to the exe.
 
 LEGAL

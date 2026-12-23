@@ -92,6 +92,12 @@ const REQUIRED: [&str; 11] = [
     "LEVELS.DAT", "PRINCE.EXE", "KID.DAT", "PRINCE.DAT", "GUARD.DAT", "GUARD1.DAT", "GUARD2.DAT", "FAT.DAT", "SKEL.DAT", "VIZIER.DAT", "SHADOW.DAT",
 ];
 
+/// The 15 levels of LEVELS.DAT (resources 2000..=2014), or what is wrong with the file.
+fn load_levels(dir: &str) -> Result<Vec<Level>, String> {
+    let dat = Dat::open(format!("{dir}/LEVELS.DAT")).map_err(|e| format!("LEVELS.DAT cannot be opened ({e})"))?;
+    (2000..=2014).map(|id| dat.get(id).and_then(Level::parse).ok_or_else(|| format!("LEVELS.DAT has no valid level {}", id - 2000))).collect()
+}
+
 fn missing_files(d: &std::path::Path) -> Vec<&'static str> {
     REQUIRED.iter().copied().filter(|f| !d.join(f).is_file()).collect()
 }
@@ -226,8 +232,15 @@ fn main() {
         return missing_data(msg);
     };
     let dir = DATA.get_or_init(|| dir.to_string_lossy().into_owned()).clone();
-    let dat = Dat::open(format!("{dir}/LEVELS.DAT")).expect("cannot open LEVELS.DAT (set POP_DATA)");
-    let levels: Vec<Level> = (2000..=2014).map(|id| Level::parse(dat.get(id).expect("level")).expect("bad level")).collect();
+    let levels = match load_levels(&dir) {
+        Ok(l) => l,
+        Err(e) => {
+            // the files are there but unusable (partial copy, wrong version): the same window as for missing data, with the reason
+            let msg = format!("The game data in {dir} cannot be used: {e}.\nCopy the original files again (or remove that folder to get the download offer).");
+            report(&msg);
+            return missing_data(msg);
+        }
+    };
     let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
     let level = env("POP_LEVEL").filter(|&l| l < levels.len()).unwrap_or(1);
     let assets = kid::KidAssets::load(&dir);
@@ -739,6 +752,18 @@ fn screenshot_and_quit(mut cmds: Commands, mut st: Local<(u32, Option<u32>)>, mu
 
 #[cfg(test)]
 mod tests {
+    /// A folder whose LEVELS.DAT is cut off (or missing) is reported, not a panic.
+    #[test]
+    fn unusable_levels_dat_is_an_error_not_a_panic() {
+        let dir = std::env::temp_dir().join(format!("pop_levels_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        assert!(super::load_levels(&d).is_err(), "no file");
+        std::fs::write(dir.join("LEVELS.DAT"), [0u8; 6]).unwrap();
+        assert!(super::load_levels(&d).is_err(), "a stub");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The first candidate holding the required files wins; incomplete folders are skipped.
     #[test]
     fn data_source_choice() {

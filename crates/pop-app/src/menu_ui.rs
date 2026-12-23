@@ -300,7 +300,8 @@ pub fn input(
     let open = k.just_pressed(KeyCode::Escape) || pads.iter().any(|p| p.just_pressed(GamepadButton::Start));
     match state.get() {
         Screen::Playing => {
-            if open || k.just_pressed(KeyCode::KeyP) {
+            // not while a level exit is pending: Restart / Quit to title would keep the exit already set (flow.rs `playing`)
+            if (open || k.just_pressed(KeyCode::KeyP)) && g.world.exit.is_none() {
                 // the fixed step only runs in Playing, so the world stays frozen while paused
                 let can_save = pop_core::sim::SAVE_LEVELS.contains(&g.level) && g.world.exit.is_none() && !g.world.demo;
                 (ui.menu, ui.note) = (Some(Menu::new(Ctx::Pause, can_save, crate::flow::save_path().is_file())), String::new());
