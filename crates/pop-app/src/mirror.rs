@@ -137,6 +137,14 @@ pub struct State {
     image: Handle<Image>,
     glass: Option<(Handle<Mesh>, Handle<MirrorWall>)>,
     mats: HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>,
+    /// the room the twin materials were last pruned in
+    room: usize,
+}
+
+/// Drops the twin materials whose source material is gone (a palette switch replaces the tile materials and the old ones go after
+/// their time to live): the twin holds the old palette's textures for as long as it is in the table.
+fn prune(mats: &mut HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>, live: &Assets<StandardMaterial>) {
+    mats.retain(|id, _| live.contains(*id));
 }
 
 type Figure = Or<(With<RoomEntity>, With<crate::kid::KidSprite>, With<crate::kid::GuardSprite>, With<crate::kid::SwordSprite>)>;
@@ -197,6 +205,9 @@ pub fn sync(
         if let Some(mut i) = images.get_mut(&st.image) {
             i.resize(Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 });
         }
+    }
+    if std::mem::replace(&mut st.room, g.room) != g.room {
+        prune(&mut st.mats, &std_mats);
     }
     let truth = env() == "truth";
     let layers = if truth { RenderLayers::from_layers(&[0, LAYER]) } else { RenderLayers::layer(LAYER) };
@@ -293,6 +304,18 @@ pub fn plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn twin_materials_of_vanished_sources_are_dropped() {
+        let mut live = Assets::<StandardMaterial>::default();
+        let (old, kept) = (live.add(StandardMaterial::default()), live.add(StandardMaterial::default()));
+        let mut mats = HashMap::new();
+        mats.insert(old.id(), live.add(StandardMaterial::default()));
+        mats.insert(kept.id(), live.add(StandardMaterial::default()));
+        live.remove(old.id()); // the palette switch: the old tile material is gone after its time to live
+        prune(&mut mats, &live);
+        assert_eq!((mats.len(), mats.contains_key(&kept.id())), (1, true));
+    }
 
     #[test]
     fn no_mirror_on_the_title() {

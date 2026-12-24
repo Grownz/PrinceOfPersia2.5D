@@ -276,7 +276,9 @@ pub fn torch_shadows(mut cmds: Commands, mode: Res<RenderMode>, set: Res<Setting
     let (level, room) = (&g.world.level, g.world.shared.drawn_room);
     let room_changed = std::mem::replace(&mut *drawn, room) != room;
     let k = 1.0 - (-time.delta_secs() * 8.0).exp();
-    let grid: Vec<bool> = if enhanced && room != 0 { (-3..6).flat_map(|r| (-10..20).map(move |c| (c, r))).map(|(c, r)| level.tile_wrapped(room as i32, c, r) == pop_core::level::Tile::Wall).collect() } else { vec![] };
+    // the wall grid (about 270 tile lookups) is only read when a torch gets its reach: on a room change or for a new light
+    let grid_cell: std::cell::OnceCell<Vec<bool>> = std::cell::OnceCell::new();
+    let grid = || grid_cell.get_or_init(|| (-3..6).flat_map(|r| (-10..20).map(move |c| (c, r))).map(|(c, r)| level.tile_wrapped(room as i32, c, r) == pop_core::level::Tile::Wall).collect::<Vec<bool>>());
     let max = crate::room::torch_light().range;
     // pass 1: every enhanced torch only reaches as far as the open space it sees (the tile grid line of sight, `light_range`; classic keeps
     // the full range); the shadow candidates are the lights whose clipped reach touches the picture
@@ -285,7 +287,7 @@ pub fn torch_shadows(mut cmds: Commands, mode: Res<RenderMode>, set: Res<Setting
         let mut range = max;
         if enhanced && flick.is_some() && chamber.is_none() && room != 0 {
             let at = t.translation.truncate();
-            let target = || light_range(|c, r| !(-10..20).contains(&c) || !(-3..6).contains(&r) || grid[((r + 3) * GRID_W + c + 10) as usize], at, max);
+            let target = || light_range(|c, r| !(-10..20).contains(&c) || !(-3..6).contains(&r) || grid()[((r + 3) * GRID_W + c + 10) as usize], at, max);
             match reach {
                 Some(mut r) => {
                     if room_changed { r.target = target(); }

@@ -176,7 +176,13 @@ fn setup(mut cmds: Commands, mut mixers: ResMut<Assets<Mixer>>, mut a: ResMut<Au
 /// `sound` and `soundfont` apply live: the clips are rendered again on a thread and swapped in when ready (what plays stops;
 /// the clip lengths, and with them the waits, follow the new set). The mixer source stays.
 #[allow(clippy::type_complexity)]
-pub fn sound_live(set: Res<Settings>, mut a: ResMut<AudioState>, mut cmds: Commands, mut last: Local<Option<(String, String, bool)>>, mut job: Local<Option<std::sync::mpsc::Receiver<Vec<Option<(Pcm, u32)>>>>>) {
+pub fn sound_live(set: Res<Settings>, mut a: ResMut<AudioState>, mut cmds: Commands, mut last: Local<Option<(String, String, bool)>>, mut job: Local<Option<std::sync::mpsc::Receiver<Vec<Option<(Pcm, u32)>>>>>, mut frame: Local<u32>) {
+    // the key below reads an environment variable, clones strings and (soundfont) asks the file system: a few times a second is plenty
+    // (a changed setting, a running render job and the first frame are looked at at once)
+    *frame = frame.wrapping_add(1);
+    if *frame % 20 != 1 && !set.is_changed() && job.is_none() {
+        return;
+    }
     let mode = sound_mode(&set);
     let font = if mode == "soundfont" { set.soundfont.clone() } else { String::new() }; // the font only matters in that set
     // a download that finishes (or a delete) of the chosen font changes the key: it is loaded (or dropped) at once
