@@ -328,6 +328,7 @@ impl Settings {
     fn load_from(path: &std::path::Path) -> Self {
         match std::fs::read_to_string(path) {
             Ok(t) => {
+                let t = t.trim_start_matches('\u{feff}').to_string(); // a BOM (PowerShell 5.1, some editors) is not JSON
                 if !matches!(serde_json::from_str(&t), Ok(serde_json::Value::Object(_))) {
                     // the next save() would overwrite it: keep a copy (best effort)
                     let _ = std::fs::write(path.with_extension("json.bad"), &t);

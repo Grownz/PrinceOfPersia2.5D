@@ -25,7 +25,7 @@ pub fn decode(s: &[u8]) -> Option<Shape> {
     let (dx, dy) = (be16(s, 4)? as i16, be16(s, 6)? as i16);
     let d = s.get(8..)?;
     // a shape is at most a few hundred pixels wide; the header is not trusted (0xFFFF x 0xFFFF would be 8.6 GB)
-    if w.checked_mul(h)? > MAX_PIXELS {
+    if w == 0 || h == 0 || w.checked_mul(h)? > MAX_PIXELS {
         return None;
     }
     let mut px = vec![None; w * h];

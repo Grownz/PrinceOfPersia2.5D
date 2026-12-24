@@ -713,6 +713,7 @@ fn save_file_round_trip() {
 fn save_file_parsing_is_strict() {
     let ok = "{\"level\": 7, \"hitp_max\": 5, \"rem_min\": 41, \"rem_tick\": 123, \"hitp_beg_lev\": 5}";
     assert!(Progress::from_save(ok).is_some());
+    assert!(Progress::from_save(&format!("\u{feff}{ok}")).is_some(), "a BOM in front is ignored");
     // unknown keys are ignored (forward compatible); the key is matched exactly, not as a substring of another key
     assert_eq!(Progress::from_save("{\"xlevel\": 3, \"level\": 7, \"rem_min\": 41, \"rem_tick\": 123, \"hitp_beg_lev\": 5}").map(|p| p.level), Some(7), "unknown key");
     assert!(Progress::from_save("{\"xlevel\": 3, \"rem_min\": 41, \"rem_tick\": 123, \"hitp_beg_lev\": 5}").is_none(), "unknown key does not stand in for level");

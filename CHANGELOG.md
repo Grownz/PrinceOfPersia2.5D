@@ -6,6 +6,11 @@ The original game data is never part of the repository or a release; see `docs/P
 ## [Unreleased]
 
 ### Fixed
+- The sound-set list shows its fifth entry, "Mac samples" (it was drawn with four rows only).
+- Load in the pause menu and Ctrl+L no longer confirm each other: arming one and pressing the other within 2 seconds loaded at once.
+- A UTF-8 byte-order mark in `settings.json`, `PRINCE.HOF` or `PRINCE.SAV` (PowerShell 5.1, some editors) no longer makes the file count as unreadable.
+- A copy of a game file that fails half way (disk full) no longer leaves a partial file that counts as installed.
+- Mac data: one damaged graphics block loses only its own shapes instead of every graphics file; a damaged catalog node and a shape of width 0 no longer panic.
 - A `settings.json` or `PRINCE.HOF` that exists but cannot be read (for example saved as UTF-16 by an editor) is no longer overwritten with the defaults: a copy is kept as `.bad` and the file stays as it is.
 - Ctrl+L during a level and the pause menu's Load and Quit game now need a second press within 2 seconds (they throw away what was played since the last save); the controls text says so.
 - Keys that work in every state (F1-F12, M, - / =, Shift) no longer end the demo and start a new game.

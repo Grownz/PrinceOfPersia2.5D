@@ -587,7 +587,7 @@ pub fn menu_action(mut ui: ResMut<MenuUi>, mut g: ResMut<Game>, a: Res<KidAssets
             begin(&mut g, &a, &mut cut, &mut next, Progress::new_game(1), true, true);
         }
         Action::Load => match load_game() {
-            Some(_) if guarded && !confirmed(&mut f.confirm, now, "load") => ui.note = "SELECT LOAD AGAIN TO LOAD".into(),
+            Some(_) if guarded && !confirmed(&mut f.confirm, now, "menu-load") => ui.note = "SELECT LOAD AGAIN TO LOAD".into(),
             Some(p) => {
                 ui.menu = None;
                 begin(&mut g, &a, &mut cut, &mut next, p, true, true);

@@ -77,7 +77,7 @@ impl Hof {
 
     fn load_from(path: &std::path::Path) -> Hof {
         let t = match std::fs::read_to_string(path) {
-            Ok(t) => t,
+            Ok(t) => t.trim_start_matches('\u{feff}').to_string(), // a BOM (PowerShell 5.1, some editors) is not JSON
             Err(e) => {
                 // a file that exists but cannot be read (UTF-16, a wrong byte): keep a copy, the next save would overwrite it
                 if e.kind() != std::io::ErrorKind::NotFound {

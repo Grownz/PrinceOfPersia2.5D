@@ -225,9 +225,10 @@ impl Mac {
         let (r, data) = self.color.as_ref()?;
         let mut out = BTreeMap::new();
         for (id, d) in r.all(b"SHPD") {
-            let (off, packed, size) = (be32(d, 0)? as usize, be32(d, 4)? as usize, be32(d, 8)? as usize);
-            let blob = lzss::shapes(data.get(off..off + packed)?, size)?;
-            let slots = shapes::split(&blob, r.get(b"SHPT", id)?).into_iter().map(|s| s.and_then(shapes::decode)).collect();
+            // one damaged block loses only its own shapes, not the whole pack
+            let (Some(off), Some(packed), Some(size), Some(table)) = (be32(d, 0), be32(d, 4), be32(d, 8), r.get(b"SHPT", id)) else { continue };
+            let Some(blob) = data.get(off as usize..(off as usize).saturating_add(packed as usize)).and_then(|p| lzss::shapes(p, size as usize)) else { continue };
+            let slots = shapes::split(&blob, table).into_iter().map(|s| s.and_then(shapes::decode)).collect();
             out.insert(id, slots);
         }
         Some(out)

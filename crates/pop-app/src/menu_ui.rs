@@ -181,7 +181,7 @@ pub fn setup(mut cmds: Commands) {
                         Part(slot, P::Popup),
                     ))
                     .with_children(|p| {
-                        for k in 0..4 {
+                        for k in 0..5 {
                             p.spawn(boxed(Part(slot, P::Opt(k)), Node { padding: UiRect::axes(vm(1.6), vm(0.7)), ..default() }, Color::NONE)).with_children(|p| {
                                 txt(p, Part(slot, P::OptText(k)), 3.0, Color::WHITE, Node::default());
                             });

@@ -114,7 +114,7 @@ impl Progress {
     /// Parse `save_text` (a flat object of integer values); `None` if the shape is wrong, a key is duplicated or missing,
     /// or a value is out of range (the file is user-editable). Unknown keys are ignored (forward compatible).
     pub fn from_save(text: &str) -> Option<Progress> {
-        let body = text.trim().strip_prefix('{')?.strip_suffix('}')?;
+        let body = text.trim_start_matches('\u{feff}').trim().strip_prefix('{')?.strip_suffix('}')?;
         let mut v = [None; 4];
         for pair in body.split(',') {
             let (key, num) = pair.split_once(':')?;

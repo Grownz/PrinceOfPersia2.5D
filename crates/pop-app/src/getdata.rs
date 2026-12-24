@@ -268,7 +268,10 @@ fn fetch(i: usize, part: &Path, tmp: &Path, dest: &Path) -> Result<(), String> {
     for e in std::fs::read_dir(tmp).map_err(|e| e.to_string())?.flatten() {
         let (name, to) = (e.file_name(), dest.join(e.file_name()));
         if e.path().is_file() && wanted(&name.to_string_lossy()) && !to.exists() {
-            std::fs::copy(e.path(), &to).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
+            if let Err(e) = std::fs::copy(e.path(), &to) {
+                let _ = std::fs::remove_file(&to); // a half file would count as installed on the next try
+                return Err(format!("cannot write {}: {e}", to.display()));
+            }
         }
     }
     match crate::missing_files(dest) {

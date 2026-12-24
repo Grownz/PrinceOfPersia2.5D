@@ -47,7 +47,7 @@ pub fn files(img: &[u8]) -> Option<(Vec<File>, std::collections::HashMap<u32, (u
         let nd = cat.get(node * node_size..(node + 1) * node_size)?;
         let n = be16(nd, 10)? as usize;
         for i in 0..n {
-            let o = be16(nd, node_size - 2 * (i + 1))? as usize;
+            let o = be16(nd, node_size.checked_sub(2 * (i + 1))?)? as usize;
             let kl = *nd.get(o)? as usize;
             if kl == 0 {
                 continue;
