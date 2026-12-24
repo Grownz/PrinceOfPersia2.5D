@@ -94,6 +94,7 @@ impl Atlas {
     }
 
     /// Number of pages so far.
+    #[cfg(test)]
     pub fn pages(&self) -> usize {
         self.pages.len()
     }

@@ -458,6 +458,7 @@ pub struct Snap {
     pub pos: Vec2,
     pub room: u8,
     pub left: bool,
+    #[cfg(test)]
     pub frame: u8,
 }
 
@@ -465,7 +466,7 @@ impl Snap {
     fn of(k: &Kid, env: &Env) -> Snap {
         let (h, w) = env.size_of(&env.frame_of(k.charid, k.frame));
         let (a, sw, sh) = (world_pos(k, env), w as f32 / 32.0, h as f32 * crate::room::TILE_H / TILE_H_PX as f32);
-        Snap { pos: Vec2::new(if k.facing_left { a.x + sw / 2.0 } else { a.x - sw / 2.0 }, a.y + sh / 2.0), room: k.room, left: k.facing_left, frame: k.frame }
+        Snap { pos: Vec2::new(if k.facing_left { a.x + sw / 2.0 } else { a.x - sw / 2.0 }, a.y + sh / 2.0), room: k.room, left: k.facing_left, #[cfg(test)] frame: k.frame }
     }
 }
 
@@ -1078,7 +1079,7 @@ mod tests {
                     if model.get(x as isize, y as isize, z as isize) == 0 {
                         continue;
                     }
-                    let (back, front) = (HANG_Z + (z as f32 - 0.5 - model.plane as f32) * px, HANG_Z + (z as f32 + 0.5 - model.plane as f32) * px);
+                    let (back, _front) = (HANG_Z + (z as f32 - 0.5 - model.plane as f32) * px, HANG_Z + (z as f32 + 0.5 - model.plane as f32) * px);
                     if y >= rows && y < rows + slab_rows {
                         assert!(back >= SLAB_FRONT, "body row {y} voxel at z {back} is inside the slab");
                     }

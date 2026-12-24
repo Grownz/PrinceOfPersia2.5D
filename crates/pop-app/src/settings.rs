@@ -128,6 +128,11 @@ pub enum RenderMode {
     Rt,
 }
 
+/// Enhanced + atmosphere: the polish (floor, fx, puffs, traces, wear, blood stains) is on.
+pub fn atmosphere_on(mode: &RenderMode, set: &Settings) -> bool {
+    *mode == RenderMode::Enhanced && set.atmosphere
+}
+
 impl RenderMode {
     /// The settings.json value.
     pub fn key(self) -> &'static str {

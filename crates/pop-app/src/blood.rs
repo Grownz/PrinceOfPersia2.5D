@@ -4,7 +4,7 @@
 //! flecked, 2 covered; `kid::bloody` paints it), a sheathed sword is clean again.
 //! Limit: droplets belong to the shown room and are gone when it changes. With `atmosphere` on (enhanced) the pools and one splatter
 //! per hit are handed to traces.rs instead, which keeps them for the level (the pool disc here then stays invisible).
-use crate::particles::Swords;
+use crate::particles::{rnd, Swords};
 use crate::settings::{RenderMode, Settings};
 use crate::traces::{Stain, Stains};
 use crate::Game;
@@ -57,12 +57,6 @@ pub struct Pool {
     recorded: bool,
 }
 
-fn rnd(s: &mut u32) -> f32 {
-    *s ^= *s << 13;
-    *s ^= *s >> 17;
-    *s ^= *s << 5;
-    (*s >> 8) as f32 / (1u32 << 24) as f32
-}
 
 /// Blood radius of a pool `t` seconds after the body came to rest: grows fast, then slowly (exponential approach).
 fn pool_radius(t: f32) -> f32 {
@@ -110,7 +104,7 @@ pub fn spawn(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut stains: ResMut<Stains>,
 ) {
-    let persist = crate::traces::persistent(&mode, &set);
+    let persist = crate::settings::atmosphere_on(&mode, &set);
     stains.sync_world((g.level, g.gen));
     let hits = std::mem::take(&mut g.world.hits);
     if !set.cinematic_fights || *mode == RenderMode::Classic {
@@ -192,7 +186,7 @@ pub fn motion(
     mode: Res<RenderMode>,
     set: Res<Settings>,
 ) {
-    let persist = crate::traces::persistent(&mode, &set);
+    let persist = crate::settings::atmosphere_on(&mode, &set);
     let dt = time.delta_secs();
     let Some(sh) = gore.shared.as_ref() else { return };
     for (e, mut d, mut t, mut m) in &mut drops {

@@ -159,14 +159,7 @@ fn setup(mut cmds: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     cmds.insert_resource(Shared { quad: meshes.add(Rectangle::new(1.0, 1.0)) });
 }
 
-fn wanted(mode: &RenderMode, set: &Settings) -> bool {
-    *mode == RenderMode::Enhanced && set.atmosphere
-}
 
-/// Whether blood.rs records stains and hides its room-bound pools.
-pub fn persistent(mode: &RenderMode, set: &Settings) -> bool {
-    wanted(mode, set)
-}
 
 fn material(kind: f32, seed: u32, age: f32, t0: f32, size: Vec2, r: f32) -> TraceMaterial {
     TraceMaterial { u: TraceU { kind: Vec4::new(kind, seed as f32, age, t0), size: Vec4::new(size.x, size.y, r, 0.0) } }
@@ -191,7 +184,7 @@ pub fn sync(
 ) {
     let Some(shared) = shared else { return };
     stains.sync_world((g.level, g.gen));
-    let want = wanted(&mode, &set);
+    let want = crate::settings::atmosphere_on(&mode, &set);
     if !want {
         if std::mem::take(&mut seen.3) {
             ents.iter().for_each(|e| cmds.entity(e).despawn());

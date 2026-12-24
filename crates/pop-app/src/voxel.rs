@@ -143,6 +143,7 @@ pub(crate) fn luma(c: [u8; 3]) -> f32 {
 impl VoxelModel {
     /// Extrude a w x h image of palette indices (row-major, 0 = transparent). `mirrored` flips it left-right (the engine
     /// mirrors a character facing right); `rgb` gives a palette index's colour for the colour-aware part of the profile.
+    #[cfg(test)]
     pub fn from_image(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3]) -> Self {
         Self::profiled(w, h, pixels, mirrored, rgb, false, 1)
     }
@@ -154,6 +155,7 @@ impl VoxelModel {
     }
 
     /// The characters' model (V3): like `from_image`, but with the rounder soft-clamped profile (see SOFT). Front view unchanged.
+    #[cfg(test)]
     pub fn character(w: usize, h: usize, pixels: &[u8], mirrored: bool, rgb: impl Fn(u8) -> [u8; 3]) -> Self {
         Self::profiled(w, h, pixels, mirrored, rgb, true, 1)
     }

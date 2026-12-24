@@ -10,13 +10,10 @@ pub const POLISH: (f32, f32) = (0.32, 0.65);
 const MATTE: (f32, f32) = (0.9, 0.5);
 
 /// Enhanced + atmosphere: the polish is on.
-fn wanted(mode: &RenderMode, set: &Settings) -> bool {
-    *mode == RenderMode::Enhanced && set.atmosphere
-}
 
 /// Every frame: the palace floors' roughness (live; also after the tile palette was rebuilt).
 pub fn sync(mode: Res<RenderMode>, set: Res<Settings>, palette: Res<Palette>, mut std_mats: ResMut<Assets<StandardMaterial>>, mut on: Local<Option<bool>>) {
-    let want = wanted(&mode, &set);
+    let want = crate::settings::atmosphere_on(&mode, &set);
     // (never touched while the polish was never on: classic stays as it was)
     if on.unwrap_or(false) != want || (palette.is_changed() && want) {
         *on = Some(want);

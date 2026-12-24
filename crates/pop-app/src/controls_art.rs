@@ -28,10 +28,7 @@ fn colour(g: Group) -> Color {
 
 const CAP_EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.8);
 // unused parts are opaque and drawn over the leader lines, so a line passes behind them
-const DIM_BG: Color = Color::srgb(0.2, 0.2, 0.25);
-const DIM_EDGE: Color = Color::srgb(0.38, 0.38, 0.44);
 const DIM_TEXT: Color = Color::srgb(0.8, 0.8, 0.85);
-const INK: Color = Color::srgb(0.04, 0.04, 0.07);
 const CARD_BG: Color = Color::srgb(0.02, 0.02, 0.04);
 
 /// The picture of one tab (shown while that tab of the Controls page is open).
@@ -143,21 +140,6 @@ fn rows(b: &Bindings) -> [Vec<(&'static str, Vec<String>)>; 2] {
 
 fn vm(v: f32) -> Val {
     Val::VMin(v)
-}
-
-/// An absolutely placed box (vmin) with an optional centred legend.
-#[allow(clippy::too_many_arguments)]
-fn shape(p: &mut ChildSpawnerCommands, (x, y, w, h): (f32, f32, f32, f32), radius: f32, bg: Color, edge: Color, label: &str, ink: Color, size: f32) {
-    let mut e = p.spawn((
-        Node { position_type: PositionType::Absolute, left: vm(x), top: vm(y), width: vm(w), height: vm(h), border: UiRect::all(Val::Px(1.5)), border_radius: BorderRadius::all(vm(radius)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
-        BackgroundColor(bg),
-        BorderColor::all(edge),
-    ));
-    if !label.is_empty() {
-        e.with_children(|p| {
-            p.spawn((Text::new(label), font(size), TextColor(ink)));
-        });
-    }
 }
 
 // ---- the pad ----

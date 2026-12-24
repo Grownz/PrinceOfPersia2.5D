@@ -254,24 +254,7 @@ const THIN_AXIS: usize = 49;
 
 fn thin_column(im: &image::Image) -> (usize, usize, Vec<u8>) {
     let (x0, x1, y0, y1) = THIN;
-    let w = x1 - x0;
-    let mut px = vec![0u8; w * (y1 - y0)];
-    for y in y0..y1 {
-        let row = &im.pixels[y * im.width..][..im.width];
-        let col = |x: usize| (1..=7).contains(&row[x]);
-        if !col(THIN_AXIS) {
-            continue;
-        }
-        let (mut a, mut b) = (THIN_AXIS, THIN_AXIS);
-        while a > x0 && col(a - 1) {
-            a -= 1;
-        }
-        while b + 1 < x1 && col(b + 1) {
-            b += 1;
-        }
-        px[(y - y0) * w + a - x0..=(y - y0) * w + b - x0].copy_from_slice(&row[a..=b]);
-    }
-    (w, y1 - y0, px)
+    run_column(im, x0, x1, THIN_AXIS, y0, y1)
 }
 
 /// The dotted band across the far wall: PV 951 lines 119..131 from x 52 (colours 8, 9, 10 on black).

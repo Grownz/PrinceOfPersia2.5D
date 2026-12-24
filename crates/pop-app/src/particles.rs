@@ -45,7 +45,7 @@ pub struct Spark {
 }
 
 /// Tiny xorshift: 0..1 per call (sparks need no quality randomness).
-fn rnd(s: &mut u32) -> f32 {
+pub(crate) fn rnd(s: &mut u32) -> f32 {
     *s ^= *s << 13;
     *s ^= *s >> 17;
     *s ^= *s << 5;

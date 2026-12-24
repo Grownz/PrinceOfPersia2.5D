@@ -187,9 +187,6 @@ fn setup(mut cmds: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<
 }
 
 /// Enhanced + atmosphere: the weathering is on.
-fn wanted(mode: &RenderMode, set: &Settings) -> bool {
-    *mode == RenderMode::Enhanced && set.atmosphere
-}
 
 /// Every frame, after `mood::atmosphere`: gives the markers their mesh and material while the weathering is on, takes them off when
 /// it is switched off.
@@ -206,7 +203,7 @@ pub fn sync(
     mut on: Local<bool>,
 ) {
     let Some(shared) = shared else { return };
-    if !wanted(&mode, &set) {
+    if !crate::settings::atmosphere_on(&mode, &set) {
         if std::mem::take(&mut *on) {
             for (e, decal) in &clothed {
                 let mut c = cmds.entity(e);

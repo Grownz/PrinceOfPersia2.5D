@@ -170,6 +170,7 @@ pub fn delete(i: usize) {
 }
 
 /// Is any font waiting for the user's confirmation (the menu then shows the notice)?
+#[cfg(test)]
 pub fn confirming() -> Option<usize> {
     (0..FONTS.len()).find(|&i| status(i) == Status::Confirm)
 }
@@ -340,6 +341,7 @@ fn find(dir: &std::path::Path, want: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
 #[cfg(test)]
 pub static LOCK: Mutex<()> = Mutex::new(()); // tests share the static state
 
+#[cfg(test)]
 pub fn debug_clear(i: usize) {
     set(i, None);
 }

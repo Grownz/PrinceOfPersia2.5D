@@ -64,6 +64,7 @@ pub fn solid_mask(kinds: impl Iterator<Item = Tile>) -> u32 {
 
 /// Pure mirror of the shader's line of sight, in room tile coordinates (x = column, y = row from the top, rows 3 high):
 /// 8 samples from `a` to `b`, a solid cell other than the one holding `b` blocks.
+#[cfg(test)]
 pub fn los_clear(mask: u32, a: Vec2, b: Vec2) -> bool {
     let cell = |p: Vec2| (p.x.floor() as i32, p.y.floor() as i32);
     let solid = |c: (i32, i32)| (0..10).contains(&c.0) && (0..3).contains(&c.1) && mask >> (c.1 * 10 + c.0) & 1 != 0;
@@ -145,9 +146,6 @@ fn setup(mut cmds: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<
 }
 
 /// Enhanced + atmosphere: the effects are on.
-fn wanted(mode: &RenderMode, set: &Settings) -> bool {
-    *mode == RenderMode::Enhanced && set.atmosphere
-}
 
 /// Sun colour for the shafts: the sun's own colour (`mood::atmosphere` sets it from the time of day: warm at dusk, blue at night),
 /// scaled down with the sun brightness setting.
@@ -171,7 +169,7 @@ pub fn sync(
     mut on: Local<bool>,
 ) {
     let Some(shared) = shared else { return };
-    let want = wanted(&mode, &set);
+    let want = crate::settings::atmosphere_on(&mode, &set);
     if !want {
         if std::mem::take(&mut *on) {
             for e in &clothed {

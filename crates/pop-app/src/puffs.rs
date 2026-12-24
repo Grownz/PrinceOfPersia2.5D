@@ -189,9 +189,6 @@ fn setup(mut cmds: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<
     cmds.insert_resource(Puffs { slots, born: [0.0; POOL], life: [0.0; POOL], next: 0, tail: 0, live: 0 });
 }
 
-fn wanted(mode: &RenderMode, set: &Settings) -> bool {
-    *mode == RenderMode::Enhanced && set.atmosphere
-}
 
 /// FixedUpdate, after the world step: takes the sim's tile impacts (always, so the list cannot pile up) and the kid's landing, for the
 /// next frame. The landing is the kid's sequence changing into a landing one.
@@ -199,7 +196,7 @@ pub fn collect(mut g: ResMut<Game>, mode: Res<RenderMode>, set: Res<Settings>, m
     let impacts = std::mem::take(&mut g.world.impacts);
     let seq = g.world.kid.seq;
     let before = std::mem::replace(&mut *prev, (g.gen, seq));
-    if !wanted(&mode, &set) {
+    if !crate::settings::atmosphere_on(&mode, &set) {
         pend.0.clear();
         return;
     }
@@ -246,7 +243,7 @@ pub fn update(
         puffs.live -= 1;
     }
     shake.step(time.delta_secs());
-    if !wanted(&mode, &set) {
+    if !crate::settings::atmosphere_on(&mode, &set) {
         pend.0.clear();
         *shake = Shake::default();
         return;
