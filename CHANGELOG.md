@@ -5,6 +5,8 @@ The original game data is never part of the repository or a release; see `docs/P
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-24
+
 ### Fixed
 - The sound-set list shows its fifth entry, "Mac samples" (it was drawn with four rows only).
 - Load in the pause menu and Ctrl+L no longer confirm each other: arming one and pressing the other within 2 seconds loaded at once.
